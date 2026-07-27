@@ -1,0 +1,29 @@
+{
+  "name": "@workspace/server",
+  "version": "0.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch src/bin.ts",
+    "start": "node src/bin.ts",
+    "cli": "node src/cli/index.ts",
+    "seed": "node src/dev/seed.ts",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "format": "prettier --write \"**/*.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "^0.82.1",
+    "@workspace/contracts": "workspace:*",
+    "typebox": "^1.3.8",
+    "ws": "^8.21.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/ws": "^8.18.1",
+    "typescript": "^6"
+  },
+  "engines": {
+    "node": ">=22.19"
+  }
+}

@@ -1,21 +1,177 @@
-# shadcn/ui monorepo template
+# Hekastos
 
-This is a TanStack Start monorepo template with shadcn/ui.
+A tutor that runs a course. One learner, one topic, one conversation that lasts
+months.
 
-## Adding components
+Built on the method that worked in `/dev/learn`: a coding agent teaching physics
+point by point, backed by durable markdown. The difference is that the parts
+which used to live in the model's head — the queue position, the score table, the
+list of recurring slips — are now state, so they survive a context window.
 
-To add components to your app, run the following command at the root of your `web` app:
+## Running it
+
+`bun dev` at the root, which starts all three:
+
+| | |
+| --- | --- |
+| `:3000` | the app |
+| `:4317` | API + WebSocket |
+| `:4819` | artifacts |
+
+Open `:3000` and go to **Settings → Providers** first: it lists everything Pi
+can talk to, and the tutor cannot run until one of them is connected. Sign in to
+a subscription or paste a key there and Pi stores it in its own `auth.json`,
+exactly as `/login` at a terminal would — so a machine already set up for `pi`
+arrives connected.
+
+Then press **+** and name a subject. The tutor asks what you're after before it
+teaches anything.
+
+For something to look at first:
 
 ```bash
-pnpm dlx shadcn@latest add button -c apps/web
+cd apps/server && bun run seed
 ```
 
-This will place the ui components in the `packages/ui/src/components` directory.
+That writes **Physics (example)** — a course four points into its second lesson,
+with two named detours and three interactive figures bound to the turns that
+produced them. It is the conversation the interface was designed against, seeded
+straight into the database so it comes out identical every time. Re-runnable,
+and safe while the server is up.
 
-## Using components
+Drive it without a UI:
 
-To use the components in your app, import them from the `ui` package.
+```bash
+cd apps/server
+node src/cli/index.ts new-topic Physics
+node src/cli/index.ts say <threadId> "ok lets continue"
+node src/cli/index.ts next <threadId>          # the learner pressed Next
+node src/cli/index.ts watch <threadId>         # stream events
+```
 
-```tsx
-import { Button } from "@workspace/ui/components/button";
+`node src/cli/index.ts` with no arguments lists everything.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `apps/server` | Pi session host, event log, teaching state, HTTP + WebSocket |
+| `apps/artifacts` | Vite app; each artifact is a page, sharing a component kit |
+| `apps/web` | The interface |
+| `packages/contracts` | TypeBox schemas: entities, events, protocol, tool params |
+| `packages/ui` | Shared shadcn components and the design system |
+
+A topic's prose — mission, notes, glossary, learning records — is a directory of
+markdown under `~/.hekastos/workspaces`, outside this repo. The tutor reads
+and writes it with ordinary file tools, you can edit it by hand, and it outlives
+this app entirely. The database indexes the structured parts. Point an existing
+directory at a new thread with `new-workspace` if you already have one.
+
+## How it holds together
+
+**The thread is forever; Pi sessions are disposable.** A topic is one unbroken
+conversation, far longer than any context window. Rather than compacting — asking
+a model to summarise its own spent tokens and hoping the important parts survive
+— each fresh session is briefed from structured state that never degrades: the
+mission, the learner's stated preferences, the glossary they own, open watch
+items, recent scores, and the exact queue position. Older conversation is not
+summarised at all; it stays searchable, and the tutor retrieves the specific
+exchange it needs.
+
+**The queue pointer lives in the database.** "One point, then stop" was a prose
+convention in `/dev/learn`, and the learner had to ask for it twice. Now the tutor
+declares what each turn is doing, and only a point or a check moves the pointer —
+so a four-turn tangent cannot lose anyone's place. **Next** in the composer is
+that command, not a message the tutor has to interpret.
+
+**Titles are committed; points are not.** The tutor lays out the whole course as
+lesson titles up front, and writes each lesson's points just before teaching it —
+a plan written for a stranger is aimed at nobody. So the sidebar shows where this
+is going without inventing points that do not exist yet, and progress reads
+"Lesson 2 of 13" rather than a fraction whose denominator moves.
+
+**Every turn is named.** The tutor gives each one a few words in the learner's own
+framing, which is what puts a four-turn detour in the table of contents at all.
+Points take their names from the plan; a tangent has nothing else.
+
+**Nothing reaches a client that is not persisted first.** Every event is written
+with a monotonic sequence number before broadcast, so a mid-turn refresh, a
+reconnect, and a hard kill all replay identically.
+
+**Attachments are files in the workspace.** Pick a file in the composer — or
+paste a screenshot, or drop one on it — and it is written into
+`attachments/` in the topic's own directory, then named in the message with its
+path. Images go to the model inline as well, so a photo of someone's working can
+be marked like any other answer; a PDF it opens with the same file tools it uses
+for the markdown. Uploads happen as the file is picked and are claimed by the
+send that follows, so a file picked and then removed never reaches the tutor,
+and the same upload cannot be spent twice.
+
+**Artifacts are code, not blobs.** The agent writes real React into
+`apps/artifacts`, imports the shared kit, and typechecks before publishing.
+Versions are separate files, so scrolling back to an old message shows the
+artifact as it was then.
+
+**Nothing about the artifacts app is written down twice.** `artifact_path`
+surveys it from disk — every artifact already built, the kit's exports, the
+available design-system components — so the tutor reads a neighbour and extends
+the kit instead of inventing a second house style. A list in the guide was stale
+within a week; this one cannot be. Open each artifact with a one-line comment
+saying what it shows: that line is what the next one's author sees.
+
+## Environment
+
+The model picker in the composer lists whatever Pi has working credentials for —
+`/api/models` asks it, so connecting a provider in Settings, or logging into one
+with `pi`, makes it appear. Pi swaps models on a live session, so the choice
+applies per message and does not restart the conversation; the thread remembers
+the last one.
+
+**The briefing is sized to the model, not to the app.** A session is rolled when
+it reaches a fraction of what the model can hold, rather than after a fixed
+number of turns — so a 200k model runs long and an 8k one is replaced early,
+with no setting to keep in sync. The same budget sizes the briefing: the
+structured spine always goes in whole, and the verbatim tail and older learning
+records are what shrink, because those are the two things `search_history` can
+fetch back. A small model is briefed tightly rather than handed a conversation
+it cannot read.
+
+A *plan's* limit is not in the catalogue, though — Groq's free tier serves a
+131k-window model but refuses anything over 8,000 tokens a minute, and the only
+place that number exists is the refusal. So a refusal for size is read rather
+than just displayed: the number in it becomes the budget for that model from
+then on, the session is marked for replacement, and the raw JSON is turned into
+a sentence. Pressing **Try again** then re-runs the turn against a briefing
+built to fit. It cannot be known in advance, but it is only paid for once.
+
+**Settings owns none of this.** `/api/providers` is a read of Pi's own auth —
+a stored token, a key in `auth.json`, an environment variable it found — and the
+socket carries `/login` and `/logout` rather than reimplementing them, because a
+sign-in is a conversation: which method, open this URL, paste the code if the
+callback cannot land. So a credential set here works at a terminal and the other
+way round, and one that came from the environment shows as connected but is not
+this app's to revoke.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `HEKASTOS_MODEL` | `openai-codex/gpt-5.6-sol` | Starting choice. Anthropic refuses third-party apps on Max plan limits |
+| `HEKASTOS_DATA_DIR` | `~/.hekastos` | Database and Pi session storage |
+| `HEKASTOS_PORT` | `4317` | API + WebSocket |
+| `HEKASTOS_ARTIFACT_PORT` | `4819` | Artifacts app origin |
+| `HEKASTOS_HOST` | `127.0.0.1` | Non-loopback requires `HEKASTOS_TOKEN` |
+| `HEKASTOS_DRIVER` | — | `echo` to exercise the substrate without a model |
+
+## UI components
+
+```bash
+bunx shadcn@latest add <name> -c apps/web        # or -c apps/artifacts
+```
+
+Components land in `packages/ui/src/components` and are shared by both apps.
+
+## Tests
+
+```bash
+cd apps/server && bun run test    # substrate, teaching state, tools, recovery
+cd apps/web    && bun run test    # the projection from server state to screen
 ```

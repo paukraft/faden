@@ -1,0 +1,30 @@
+/*
+ * Artifacts share the app's design system rather than inventing one.
+ *
+ * Everything — colours, radii, type scale, fonts, and the KaTeX stylesheet —
+ * comes from @workspace/ui, so an artifact in the side panel looks like it
+ * belongs to the conversation next to it instead of like an embedded webpage.
+ */
+@import "@workspace/ui/globals.css";
+
+/*
+ * Artifacts arrive while the dev server is running, and Vite only watches
+ * modules something already imports — so nothing invalidates this stylesheet
+ * when one lands, Tailwind rebuilds from the tree it found at startup, and the
+ * new artifact gets none of its utilities: `fill-chart-2` falls back to black
+ * and the figure renders as a solid rectangle.
+ *
+ * `register_artifact` touches this file for exactly that reason. Detection
+ * finds the file fine once something asks it to look.
+ */
+
+/*
+ * An artifact is framed inside a panel that already paints a surface, and that
+ * surface is not always `background`. Staying transparent lets whatever the host
+ * paints show through, so the frame has no edge of its own.
+ */
+@layer base {
+  body {
+    background: transparent;
+  }
+}
