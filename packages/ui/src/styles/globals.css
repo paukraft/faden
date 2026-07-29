@@ -151,6 +151,47 @@
   --scrollbar-thumb: #ffffff29;
 }
 
+/*
+ * The two ends of a scrolling list, each as long as the fade over it — held as
+ * registered lengths so they tween instead of snapping when the list reaches an
+ * end or leaves one. See ScrollFade, which is what sets them.
+ */
+@property --scroll-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@utility scroll-fade {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--scroll-fade-start),
+    #000 calc(100% - var(--scroll-fade-end)),
+    transparent 100%
+  );
+  transition:
+    --scroll-fade-start 150ms ease-out,
+    --scroll-fade-end 150ms ease-out;
+}
+
+/*
+ * A strip that runs off its own edge rather than wrapping — a row of chips on a
+ * narrow window, the sidebar's list. The overflow is the point; the bar saying
+ * so would cost more height than the thing it is reporting on.
+ */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -176,6 +217,20 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+  /*
+   * A theme flip is one cut, not a crossfade. The colour transitions that make
+   * a hover or a focus ring feel soft each run at their own length, so a swap
+   * left to them arrives in waves — the page under a card, the card, then the
+   * canvas the card is holding — and the surfaces that carry no transition at
+   * all (backgrounds, anything painted rather than styled) beat all of them
+   * there. Held for the one frame `toggleTheme` flips the class in.
+   */
+  .theme-swap,
+  .theme-swap *,
+  .theme-swap *::before,
+  .theme-swap *::after {
+    transition: none !important;
   }
 }
 /*
@@ -282,5 +337,973 @@
 @media (prefers-reduced-motion: reduce) {
   .t-icon-swap .t-icon {
     transition: none !important;
+  }
+}
+
+/*
+ * Passport foil.
+ *
+ * A real passport proves it is itself with something a photocopier cannot
+ * reproduce: foil that only shows its colour when the light moves across it.
+ * The Knowledge Passport is the one document in Faden that is about the person
+ * rather than the subject, and this is what says so without a word — a band of
+ * chroma crossing the mark and the cover, in an interface that is otherwise
+ * entirely grey.
+ *
+ * Slow and mostly still, because the sidebar row is on screen for hours: the
+ * sweep takes a fifth of its cycle and the rest is a pause. Hovering the row
+ * runs the fast one instead, which is the same trick as tilting a passport to
+ * catch the light.
+ */
+:root {
+  --passport-foil-cycle: 9s;
+}
+
+.passport-mark-foil {
+  animation: passport-foil var(--passport-foil-cycle) ease-in-out infinite;
+}
+
+.passport-row:hover .passport-mark-foil {
+  animation: passport-foil 1.1s ease-in-out;
+}
+
+@keyframes passport-foil {
+  0% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(36px);
+  }
+  100% {
+    transform: translateX(36px);
+  }
+}
+
+/*
+ * The Knowledge Passport.
+ *
+ * Not a card with a heading on it and not three cards stacked either: one bound
+ * object, board on top and a block of sheets under it, lit once from the same
+ * place. The realism is not in any single effect — it is in refusing to let any
+ * part of it be a rectangle with a background on it.
+ *
+ * Three ideas do almost all of the work, and they are worth stating up front
+ * because everything below is an application of one of them.
+ *
+ *   1. A surface is a height field, not a shadow. Relief comes from lighting a
+ *      blurred alpha channel from a raking angle (`#passport-relief`), which is
+ *      what a die actually does to board — `box-shadow` can only ever fake the
+ *      one case where the light is directly overhead.
+ *
+ *   2. The grain goes over the content, not under it. This is the single tell
+ *      that separates a rendered document from a photograph of one: on a real
+ *      page the fibres are the *surface*, so they run across the ink as well as
+ *      the paper. Text with clean edges sitting on a texture is a screenshot of
+ *      a passport; text the texture runs through is the passport.
+ *
+ *   3. Ink is subtractive. It soaks in rather than sitting on top, so every
+ *      printed thing here multiplies — and the guilloché under it keeps showing
+ *      through the letterforms, exactly as it does under a real stamp.
+ *
+ * These colours are deliberately fixed rather than themed. Everything else in
+ * Faden follows the light and dark toggle because it is interface; this is a
+ * thing the interface is showing you, and a passport that turned white in the
+ * morning would stop reading as an object at all.
+ */
+:root {
+  --passport-navy: oklch(0.28 0.055 264);
+  --passport-navy-deep: oklch(0.19 0.045 264);
+  --passport-gold: oklch(0.84 0.115 86);
+  --passport-paper: oklch(0.925 0.021 84);
+  /* Ink is denser than interface text and warmer than black. Passports are
+     printed in a very dark blue rather than in black, because black on cream
+     reads as a laser printer and this is supposed to have been on a press. */
+  --passport-ink: oklch(0.28 0.035 262);
+  --passport-ink-soft: oklch(0.45 0.035 262);
+  --passport-rule: oklch(0.8 0.025 250);
+
+  /*
+   * Four noise fields, generated once and referenced everywhere.
+   *
+   * Fractal noise rather than repeating gradients, because no material is
+   * periodic and the eye finds a period instantly. They are separated by
+   * frequency because the things they stand for are: fibres are a millimetre,
+   * formation is a centimetre, and weave is somewhere between.
+   *
+   * Every one of them ends in the same two primitives, and both are load-bearing.
+   *
+   * `feFuncA discrete 1` forces the tile opaque. `feTurbulence` writes noise into
+   * all four channels including alpha, and a tile whose alpha is noise composites
+   * to almost nothing — the texture is *there*, and 60% of it is transparent, so
+   * blending it over a page does visibly nothing. Flattening alpha is what turns
+   * these from a layer you have to squint at into a surface.
+   *
+   * The linear ramps on RGB widen the distribution. Fractal noise clusters hard
+   * around mid grey, which under `overlay` is precisely the value that means
+   * "leave the backdrop alone" — so without a stretch, the loudest part of the
+   * texture is still doing nothing.
+   */
+
+  /* Fibre. One or two pixels across — the surface itself, and the only one of
+     these that ever gets painted over the type. */
+  --grain-fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0.18'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='1.6' intercept='-0.3'/%3E%3CfeFuncG type='linear' slope='1.6' intercept='-0.3'/%3E%3CfeFuncB type='linear' slope='1.6' intercept='-0.3'/%3E%3CfeFuncA type='discrete' tableValues='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)'/%3E%3C/svg%3E");
+
+  /* Formation — the cloudiness in the pulp you only see when a sheet is held up
+     to a window. Very low frequency, so it reads as the sheet being uneven
+     rather than as noise. */
+  --grain-formation: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='700' height='700'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.005' numOctaves='5' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='1.9' intercept='-0.45'/%3E%3CfeFuncG type='linear' slope='1.9' intercept='-0.45'/%3E%3CfeFuncB type='linear' slope='1.9' intercept='-0.45'/%3E%3CfeFuncA type='discrete' tableValues='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='700' height='700' filter='url(%23m)'/%3E%3C/svg%3E");
+
+  /* Machine direction. Paper comes off a rolling wire, so its fibres line up
+     with the run — stretch the noise along one axis and it stops being noise
+     and starts being stock. */
+  --grain-machine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='d'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 1.3' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='1.4' intercept='-0.2'/%3E%3CfeFuncG type='linear' slope='1.4' intercept='-0.2'/%3E%3CfeFuncB type='linear' slope='1.4' intercept='-0.2'/%3E%3CfeFuncA type='discrete' tableValues='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23d)'/%3E%3C/svg%3E");
+
+  /* Buckram. Coarser than paper and the only one with any colour left in it,
+     because dyed cloth mottles as well as textures. */
+  --grain-cloth: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='4' stitchTiles='stitch'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='discrete' tableValues='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/*
+ * The object.
+ *
+ * One shadow for the whole book rather than one per panel — which is most of
+ * what stops it reading as a stack of cards. `drop-shadow` takes the union of
+ * everything inside, so the board, the block and the fore-edge throw a single
+ * shape onto the desk, and the three of them are lit and shaded as one thing.
+ *
+ * Three of them, at widening radii: contact, ambient, and the soft one a real
+ * object throws when the room is the light source.
+ */
+.passport-book {
+  position: relative;
+  isolation: isolate;
+  filter: drop-shadow(0 1px 1px oklch(0.24 0.03 264 / 0.32))
+    drop-shadow(0 8px 10px oklch(0.24 0.03 264 / 0.14))
+    drop-shadow(0 24px 34px oklch(0.24 0.03 264 / 0.14));
+}
+
+/*
+ * The block: every sheet after the cover, bound as one.
+ *
+ * Narrower than the board, because a bound cover always overhangs its pages —
+ * the binder's "square". Two millimetres of it is the difference between a book
+ * and a pile. Then it tucks a hair under the board and takes the board's shadow
+ * along its top edge.
+ *
+ * Square along that top edge, and only there. A rounded corner is a corner you
+ * can see, and the block's top corners are behind the board — round them and
+ * the block stops being the thing the board is wrapped around and becomes a
+ * second card sitting under the first, with its own curve arguing with the
+ * board's a few pixels away.
+ */
+.passport-block {
+  position: relative;
+  z-index: 0;
+  margin-top: -2px;
+  margin-inline: 7px;
+  overflow: hidden;
+  border-radius: 0 0 9px 9px;
+}
+
+/* The board's shadow falling across the first page. Painted over the sheet
+   rather than under it, so it survives the sheet's own texture. */
+.passport-block::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 40;
+  height: 22px;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    oklch(0.28 0.04 70 / 0.34) 0%,
+    oklch(0.28 0.04 70 / 0.09) 34%,
+    transparent 100%
+  );
+}
+
+/*
+ * Sheet on sheet.
+ *
+ * Where two pages meet you see two things and never one: the cut edge of the
+ * upper sheet catching the light, and immediately under it the shadow that edge
+ * throws onto the sheet below. A border alone gives you a line; the pair gives
+ * you a thickness.
+ */
+.passport-sheet + .passport-sheet {
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.7),
+    inset 0 8px 9px -9px oklch(0.3 0.04 70 / 0.85);
+}
+
+/*
+ * The rest of the book — the sheets you have not turned to.
+ *
+ * Each one a little narrower and a little darker than the last, because a block
+ * is never trimmed perfectly flush and the ones underneath are in shadow.
+ *
+ * They are cut with the same die as the block above them, so each one carries
+ * the block's corner and not a tighter one — and a corner is the reason each
+ * sheet is as tall as its own radius rather than as tall as the lip you see of
+ * it. A 3px strip can only ever round to 1.5px, which is what turns a stack of
+ * pages into three rounded rules. So every sheet is full height and all but its
+ * last few millimetres sit under the one in front, which leaves the bottom of a
+ * real curve showing.
+ */
+.passport-foredge {
+  /* The lip: how much of each sheet clears the one in front of it. */
+  --foredge-lip: 3px;
+  --foredge-radius: 9px;
+  position: relative;
+  z-index: -1;
+  margin-inline: 7px;
+  /* The first sheet tucks under the block on the same terms as the rest. */
+  margin-top: calc(var(--foredge-lip) - var(--foredge-radius));
+}
+
+.passport-foredge span {
+  position: relative;
+  /* Widest and lightest in front, so each sheet hides the one behind it. */
+  z-index: calc(3 - var(--depth));
+  display: block;
+  width: calc(100% - var(--depth) * 7px);
+  height: var(--foredge-radius);
+  margin-inline: auto;
+  border-radius: 0 0 var(--foredge-radius) var(--foredge-radius);
+  opacity: calc(1 - var(--depth) * 0.22);
+  /* The ramp belongs to the lip rather than to the sheet: everything above it
+     is behind the sheet in front and never seen. */
+  background: linear-gradient(
+    180deg,
+    oklch(0.96 0.012 88) calc(100% - var(--foredge-lip)),
+    oklch(0.84 0.02 80) calc(100% - var(--foredge-lip) * 0.4),
+    oklch(0.72 0.025 75) 100%
+  );
+}
+
+.passport-foredge span + span {
+  margin-top: calc(var(--foredge-lip) - var(--foredge-radius));
+}
+
+/*
+ * The cover is board, not paper: buckram over card, blocked in gold.
+ *
+ * Six things in the stack do that and none of them are the navy. The spine
+ * darkens the left edge where the binding is and puts one hairline of light
+ * along the fold. The vignette drops the corners, because a bound cover is
+ * never quite flat. A pebble lattice gives it grain at arm's length and the
+ * cloth tile gives it grain at reading distance. And the whole board is dyed
+ * unevenly, which is the low-frequency wash that keeps the navy from being one
+ * flat colour across 800 pixels.
+ */
+.passport-cover {
+  position: relative;
+  isolation: isolate;
+  /* Over the block, never under it: the board is what the pages are bound
+     inside, so the hair of overlap between them is board on top of paper. */
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 13px;
+  color: var(--passport-gold);
+  background:
+    linear-gradient(
+      90deg,
+      oklch(0 0 0 / 0.45) 0,
+      oklch(0 0 0 / 0.14) 15px,
+      transparent 34px
+    ),
+    linear-gradient(
+      90deg,
+      transparent 33px,
+      oklch(1 0 0 / 0.055) 34px,
+      transparent 36px
+    ),
+    radial-gradient(
+      125% 130% at 50% 42%,
+      transparent 42%,
+      oklch(0 0 0 / 0.38) 100%
+    ),
+    repeating-linear-gradient(
+      90deg,
+      oklch(1 0 0 / 0.035) 0 1px,
+      transparent 1px 2px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      oklch(0 0 0 / 0.07) 0 1px,
+      transparent 1px 2px
+    ),
+    radial-gradient(
+      120% 100% at 15% 0%,
+      oklch(1 0 0 / 0.07) 0%,
+      transparent 60%
+    ),
+    linear-gradient(
+      160deg,
+      var(--passport-navy) 0%,
+      var(--passport-navy-deep) 100%
+    );
+  /* The cut edge of the board: lit along the top where it faces the lamp, dark
+     along the bottom where it faces the block. */
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.11),
+    inset 0 0 0 1px oklch(1 0 0 / 0.05),
+    inset 0 -1px 0 oklch(0 0 0 / 0.5);
+}
+
+/* The dye lot. Under the weave and over the navy, at a frequency low enough
+   that you read it as the cloth being uneven rather than as noise — and weak
+   enough that it stays dye rather than becoming a water stain. */
+.passport-cover::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--grain-formation);
+  background-size: 1100px 1100px;
+  opacity: 0.22;
+  mix-blend-mode: soft-light;
+}
+
+/*
+ * The weave, painted *over* the type rather than under it.
+ *
+ * That one z-index is most of what sells the blocking: gold pressed into
+ * buckram is below the surface, so the cloth carries on across the letters.
+ */
+.passport-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 0.42;
+  mix-blend-mode: overlay;
+  background-image: var(--grain-cloth);
+  background-size: 180px 180px;
+}
+
+/* The mark is blocked into the board as well, so it casts the same hairline. */
+.passport-cover .passport-mark {
+  filter: drop-shadow(0 1px 0 oklch(0 0 0 / 0.5));
+}
+
+/* The blind-embossed keyline every cover has, a few millimetres in. Pressed
+   rather than printed: dark on the inside of the stroke, light on the outside. */
+.passport-cover-rule {
+  border: 1px solid oklch(0.84 0.115 86 / 0.3);
+  box-shadow:
+    inset 0 1px 1px oklch(0 0 0 / 0.35),
+    0 1px 0 oklch(1 0 0 / 0.05);
+}
+
+/* Foil catching the light as the book turns. The one animated thing left: it is
+   what foil *is*, and a photocopier famously cannot do it. */
+.passport-foil-sweep {
+  position: absolute;
+  inset: -30% -70%;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 42%,
+    oklch(0.72 0.15 220 / 0.14) 47%,
+    oklch(0.97 0.05 160 / 0.28) 50%,
+    oklch(0.68 0.19 305 / 0.16) 54%,
+    transparent 59%
+  );
+  animation: passport-sweep var(--passport-foil-cycle) ease-in-out infinite;
+}
+
+/*
+ * The sheet.
+ *
+ * Five things, in the order light meets them. The gutter, because every one of
+ * these pages is bound at its left edge and curves away into the fold. The tone
+ * drift, because a sheet is warmer where it has been handled. The guilloché,
+ * printed *into* the stock at a few percent — at this scale it stops being three
+ * gradients and becomes the moiré you can only see when you lean in. Then
+ * formation under the ink and fibre over it.
+ */
+.passport-sheet {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--passport-ink);
+  background-color: var(--passport-paper);
+  background-image:
+    /* The fold. Dark into the gutter, with the one hairline of light that
+       stands on the crease itself. */
+    linear-gradient(
+      90deg,
+      oklch(0.28 0.05 66 / 0.55) 0,
+      oklch(0.32 0.05 66 / 0.28) 8px,
+      oklch(0.36 0.045 68 / 0.12) 22px,
+      oklch(0.4 0.04 70 / 0.04) 46px,
+      transparent 86px
+    ),
+    linear-gradient(
+      90deg,
+      transparent 10px,
+      oklch(1 0 0 / 0.55) 11px,
+      transparent 13px
+    ),
+    /* Handling. Warm where thumbs go, cool where they do not — and kept faint,
+       because this is the same rule on every sheet: any stronger and each of
+       them gets an identical highlight in an identical corner, which is exactly
+       how you make one object look like a stack of cards. The tonal range of the
+       thing belongs to the lamp, not to the paper. */
+    radial-gradient(
+        130% 95% at 8% -12%,
+        oklch(0.99 0.012 92 / 0.26),
+        transparent 58%
+      ),
+    radial-gradient(
+      110% 85% at 96% 112%,
+      oklch(0.87 0.024 68 / 0.22),
+      transparent 62%
+    ),
+    /* Guilloché. */
+    repeating-radial-gradient(
+        circle at 18% 22%,
+        transparent 0 5px,
+        oklch(0.45 0.09 255 / 0.05) 5px 6px
+      ),
+    repeating-radial-gradient(
+      circle at 82% 78%,
+      transparent 0 4px,
+      oklch(0.55 0.11 25 / 0.045) 4px 5px
+    ),
+    repeating-linear-gradient(
+      42deg,
+      transparent 0 3px,
+      oklch(0.45 0.09 255 / 0.03) 3px 4px
+    );
+  /* Paper picks up dirt at its edges long before it does anywhere else. */
+  box-shadow: inset 0 0 34px -16px oklch(0.35 0.05 68 / 0.55);
+}
+
+/* Formation: under the ink, because it is the stock rather than the surface. */
+.passport-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--grain-formation), var(--grain-machine);
+  background-size:
+    900px 900px,
+    320px 320px;
+  opacity: 0.4;
+  mix-blend-mode: soft-light;
+}
+
+/*
+ * Fibre: over everything, including the ink.
+ *
+ * The whole argument of this file in one rule. The fibres are the surface of the
+ * page, so they are in front of anything printed on it — remove this and every
+ * glyph on the page instantly goes back to being web text on a coloured box.
+ */
+.passport-sheet::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  background-image: var(--grain-fibre);
+  background-size: 220px 220px;
+  opacity: 0.55;
+  mix-blend-mode: overlay;
+}
+
+/*
+ * Light that follows the cursor.
+ *
+ * The single thing that decides whether this reads as a photograph of a document
+ * or as the document: a real one is only ever half-lit, and which half changes
+ * as you move it. So the highlight is a specular tied to the pointer rather than
+ * anything on a timer — over buckram it is broad and soft, over laminate it is
+ * tight and bright, because that is the difference between cloth and plastic.
+ */
+.passport-lit {
+  --glare-x: 50%;
+  --glare-y: 30%;
+  --pointer-x: 50%;
+}
+
+.passport-glare {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+  background: radial-gradient(
+    65% 75% at var(--glare-x) var(--glare-y),
+    oklch(1 0 0 / 0.2) 0%,
+    oklch(1 0 0 / 0.06) 28%,
+    transparent 60%
+  );
+  mix-blend-mode: soft-light;
+  transition: background 0.16s linear;
+}
+
+/*
+ * Paper is matte: a wide, weak lobe rather than a bright spot.
+ *
+ * Two of them, because a matte surface does two separate things with a lamp. The
+ * near half scatters a little of it straight back at you, and everything past
+ * the falloff simply gets less light — so there is a highlight *and* a shadow,
+ * and the shadow is the half people forget. A page with only a highlight on it
+ * is a page that glows.
+ */
+.passport-glare-paper {
+  background:
+    radial-gradient(
+      70% 82% at var(--glare-x) var(--glare-y),
+      oklch(1 0 0 / 0.5) 0%,
+      oklch(1 0 0 / 0.14) 34%,
+      transparent 66%
+    ),
+    radial-gradient(
+      190% 210% at var(--glare-x) var(--glare-y),
+      transparent 38%,
+      oklch(0.42 0.05 68 / 0.11) 100%
+    );
+  mix-blend-mode: soft-light;
+}
+
+/*
+ * The laminate.
+ *
+ * Edge to edge, not cut a few millimetres inside the page. A film with its own
+ * outline is a second rectangle a few pixels in from the first, and two nested
+ * rectangles of slightly different sizes read as two cards no matter what is
+ * printed on them — which is the one thing this page cannot afford, because it
+ * is supposed to be a single laminated card.
+ *
+ * So the film announces itself by material instead of by outline. It has
+ * bubbles, because it always does. It lifts a little at the edges where it is
+ * not quite bonded. And it is glossy, so its specular is small and hard where
+ * the paper's is wide and weak — that contrast is the reason you can tell a
+ * laminated page from a printed one across a room.
+ */
+.passport-film {
+  position: absolute;
+  inset: 0;
+  z-index: 34;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px oklch(1 0 0 / 0.3),
+    inset 0 0 16px -6px oklch(1 0 0 / 0.75);
+  background-image:
+    radial-gradient(
+      3px 2px at 18% 74%,
+      oklch(1 0 0 / 0.55),
+      oklch(1 0 0 / 0) 70%
+    ),
+    radial-gradient(
+      2px 2px at 63% 21%,
+      oklch(1 0 0 / 0.42),
+      oklch(1 0 0 / 0) 70%
+    ),
+    radial-gradient(
+      5px 2px at 88% 58%,
+      oklch(1 0 0 / 0.3),
+      oklch(1 0 0 / 0) 70%
+    );
+}
+
+/* Gloss: tight, bright, and screened rather than soft-lit, because plastic
+   reflects the lamp instead of scattering it. */
+.passport-glare-film {
+  background: radial-gradient(
+    26% 34% at var(--glare-x) var(--glare-y),
+    oklch(1 0 0 / 0.5) 0%,
+    oklch(1 0 0 / 0.12) 34%,
+    transparent 64%
+  );
+  mix-blend-mode: screen;
+}
+
+/*
+ * The portrait window, under its optically variable patch.
+ *
+ * On a real data page the laminate carries a kinegram straight over the
+ * photograph — which is why the photograph is the one part you cannot lift.
+ * Three layers do it: a diffraction *grating*, ruled fine enough that the
+ * colours separate rather than wash, a wide band sliding under the pointer, and
+ * a film of interference blobs drifting the other way so the colour never
+ * repeats the same way twice.
+ */
+/*
+ * The window itself is the page — same stock, same guilloché. That matters:
+ * a patch of flat colour where the portrait goes is the single easiest way to
+ * make a data page look like a mockup of one, because on a real document the
+ * only thing separating the window from the rest of the page is the film over
+ * it and the printing under it.
+ */
+.passport-portrait {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    repeating-radial-gradient(
+      circle at 40% 34%,
+      transparent 0 3px,
+      oklch(0.45 0.09 255 / 0.07) 3px 4px
+    ),
+    linear-gradient(
+      165deg,
+      oklch(0.97 0.012 88 / 0.55),
+      oklch(0.88 0.022 76 / 0.4)
+    ),
+    var(--passport-paper);
+  box-shadow:
+    inset 0 0 0 1px oklch(0.45 0.09 255 / 0.2),
+    inset 0 0 10px -4px oklch(0.35 0.05 68 / 0.55);
+}
+
+.passport-ovd,
+.passport-ovd-film,
+.passport-ovd-rule {
+  position: absolute;
+  inset: -45%;
+  z-index: 1;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+
+/*
+ * The ruling.
+ *
+ * A kinegram is a diffraction grating — a few thousand lines to the millimetre,
+ * and the colour you see is what those lines do to white light rather than any
+ * pigment. Which means it is the one genuinely *periodic* thing in this file,
+ * and the one place a repeating gradient is the honest answer rather than the
+ * lazy one.
+ *
+ * Ruled fine enough that adjacent hues sit a pixel apart: at that pitch the eye
+ * stops resolving them as stripes and starts reading the whole patch as
+ * shifting, which is exactly the failure of resolution the real thing exploits.
+ */
+.passport-ovd-rule {
+  inset: 0;
+  z-index: 3;
+  background: repeating-linear-gradient(
+    108deg,
+    oklch(0.74 0.17 195) 0px,
+    oklch(0.8 0.16 110) 1px,
+    oklch(0.62 0.22 330) 2px,
+    oklch(0.74 0.17 195) 3px
+  );
+  /* Blurred by a third of a pixel, on purpose.
+   *
+   * A grating you can count the lines of is a deckchair. The real thing is ruled
+   * finer than the eye resolves, so what reaches you is not stripes but the
+   * *interference* between them — and the way to get that on a screen is to rule
+   * it near the pixel pitch and then deny the display the chance to resolve it.
+   * Take the blur out and this is instantly a candy stripe. */
+  filter: blur(0.35px);
+  mix-blend-mode: hard-light;
+  opacity: 0.26;
+}
+
+/* The band. Which part of the spectrum is being thrown at you depends on the
+   angle, so this one slides under the pointer — tilting the patch is the whole
+   interaction a real one offers. */
+.passport-ovd {
+  /*
+   * Wide enough that several fringes are in view at once — a band showing one
+   * hue at a time reads as a coloured square, a spectrum reads as diffraction.
+   *
+   * And `multiply`, which is the whole reason the first three attempts at this
+   * patch looked dead. The instinct with iridescence is to screen it, because
+   * iridescence is light. But screen against a near-white page is arithmetically
+   * a no-op: there is no headroom left to add to. On a pale substrate the only
+   * way to put colour into something is to take the other channels out of it,
+   * which is also what a real grating does — it does not add light to the page,
+   * it throws different parts of the light back at different angles.
+   */
+  background: linear-gradient(
+      112deg,
+      oklch(0.8 0.15 255) 4%,
+      oklch(0.86 0.14 205) 16%,
+      oklch(0.89 0.15 160) 27%,
+      oklch(0.93 0.14 110) 38%,
+      oklch(0.86 0.14 45) 50%,
+      oklch(0.82 0.16 350) 62%,
+      oklch(0.76 0.16 300) 74%,
+      oklch(0.79 0.15 262) 86%,
+      oklch(0.86 0.14 205) 98%
+    )
+    0 0 / 165% 100%;
+  background-position: var(--pointer-x, 50%) center;
+  mix-blend-mode: multiply;
+  opacity: 0.55;
+  animation: passport-drift 11s ease-in-out infinite alternate;
+  transition: background-position 0.14s linear;
+}
+
+/* And the specular flare on top of it, drifting the other way, so the colour
+   never repeats the same way twice. This one *is* light — it is the lamp coming
+   back off the film rather than out of it — so this one screens. */
+.passport-ovd-film {
+  z-index: 4;
+  background:
+    radial-gradient(at 22% 28%, oklch(0.75 0.2 350 / 0.34) 0%, transparent 48%)
+      0 0 / 150% 150%,
+    radial-gradient(at 72% 20%, oklch(0.85 0.16 205 / 0.32) 0%, transparent 52%)
+      0 0 / 160% 160%,
+    radial-gradient(at 76% 76%, oklch(0.89 0.18 160 / 0.3) 0%, transparent 56%)
+      0 0 / 145% 145%;
+  filter: blur(0.5px);
+  mix-blend-mode: screen;
+  opacity: 0.28;
+  animation: passport-drift 14s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes passport-drift {
+  0% {
+    background-position: 0% center;
+  }
+  100% {
+    background-position: 100% center;
+  }
+}
+
+/*
+ * The strip along the bottom: printed on a band of unfilled stock, in the one
+ * typeface a scanner is guaranteed to read. Not white — nothing on a page is
+ * whiter than the page.
+ *
+ * Full width and flush to the bottom of the sheet. Inset it by anything at all
+ * and it becomes a card lying on a card: the eye reads a rectangle of a
+ * different size as a second object long before it reads its tone.
+ *
+ * What makes it the glossy part is the surface over it rather than the strip
+ * itself. Nothing is printed on this band except the code, so there is no
+ * texture to break up a reflection and the plastic finally has something to
+ * reflect against — which is exactly why the machine-readable zone of a real
+ * passport is the part that flares when you tilt it.
+ */
+.passport-mrz {
+  position: relative;
+  /* Under the fibre, not over it.
+   *
+   * The band is not laid onto the page, it is a part of the page that was left
+   * unprinted — so the fibre, which is the surface of the stock, has to run
+   * straight across it. Put it above the fibre (z-index 31, where this used to
+   * be) and the texture stops dead at a horizontal line, which is the single
+   * loudest way to say "different object" that a page has. */
+  z-index: 1;
+  color: var(--passport-ink);
+  /*
+   * A wash, not a fill.
+   *
+   * The mistake this band kept making was being *opaque*: an opaque rectangle
+   * hides the gutter shadow, the handling drift and the edge dirt, so the one
+   * strip of the page with no fold and no falloff on it is the strip the eye
+   * picks out as bolted on. Painting it in the paper's own hue does not help
+   * while it is still hiding what the paper is doing underneath.
+   *
+   * So it is translucent and in the paper's own hue — every gradient on the
+   * sheet reads through it, and all it does is knock the guilloché (which is
+   * printed at four or five percent) down to nothing. Which is what the zone
+   * actually is: the place the security print was kept off, lifted a hair by
+   * the clear coat over it and by nothing else.
+   */
+  background: linear-gradient(
+    180deg,
+    oklch(0.96 0.012 92 / 0) 0,
+    oklch(0.96 0.012 92 / 0.5) 10px,
+    oklch(0.96 0.012 92 / 0.5) calc(100% - 4px),
+    oklch(0.955 0.014 96 / 0.44) 100%
+  );
+}
+
+/*
+ * The clear coat.
+ *
+ * One hard specular that slides with the lamp, and it has to be hard: a soft
+ * wide highlight is what matte paper does, and the whole difference between
+ * plastic and paper is the width of the lobe. Under it a faint cool wash down
+ * the band, because clear polycarbonate is never quite clear.
+ *
+ * Both are weaker than they read as needing. The data page already carries the
+ * laminate and its gloss over the whole sheet, so anything bright here is the
+ * band reflecting the lamp *twice as hard as the page it is part of* — which
+ * comes out as a white rectangle no amount of tone correction underneath will
+ * talk the eye out of. And the fixed white hairline that used to sit along the
+ * top has gone entirely: a drawn edge is the definition of a bolted-on panel,
+ * and the zone has no edge, it just stops being printed.
+ */
+.passport-mrz::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    /* Narrow and not very bright: a specular you have to read the code through
+       is a specular that has stopped being a highlight and become fog. */
+    linear-gradient(
+      104deg,
+      transparent 44%,
+      oklch(1 0 0 / 0.16) 49%,
+      oklch(1 0 0 / 0.24) 51%,
+      transparent 56%
+    ),
+    /* And its double. Film has two surfaces, so it returns the lamp twice, a
+       few millimetres apart and the second one weaker — which is the tell no
+       amount of brightness on a single streak can fake. */
+      linear-gradient(
+        104deg,
+        transparent 46%,
+        oklch(1 0 0 / 0.09) 50%,
+        transparent 54%
+      ),
+    linear-gradient(
+      180deg,
+      oklch(0.9 0.02 230 / 0.08),
+      transparent 26%,
+      oklch(0.9 0.02 230 / 0.06)
+    );
+  background-size:
+    240% 100%,
+    240% 100%,
+    100% 100%;
+  /* Inverted, because a background wider than its box travels the opposite way
+     to its position: at 100% the far edge of the image is what lines up, which
+     would put the reflection on the side of the band the lamp is not on. */
+  background-position:
+    calc(100% - var(--pointer-x, 50%)) center,
+    calc(108% - var(--pointer-x, 50%)) center,
+    center;
+  background-repeat: no-repeat;
+  mix-blend-mode: screen;
+  transition: background-position 0.16s linear;
+}
+
+.passport-rule {
+  border-color: oklch(0.45 0.09 255 / 0.16);
+}
+
+/*
+ * The page is printed, not themed: its own ink wins over the app's text
+ * colours, or the claims would go white on cream the moment the app is dark.
+ * `:is()` takes the specificity of an element selector, which is exactly enough
+ * to outrank a utility class and nothing more.
+ */
+.passport-sheet
+  :is(p, li, h1, h2, h3, h4, h5, h6, strong, em, blockquote, code, td, th) {
+  color: var(--passport-ink);
+}
+
+/*
+ * Type in the material.
+ *
+ * The thing that gives a rendered document away is not the paper, it is the
+ * lettering: web text sits *on* a surface and every letter on a real passport is
+ * in it. Two ways in, and this file uses both.
+ *
+ * Gold is blocked — pressed hot into the board through foil, so it is metal,
+ * catches the light along its own length, and leaves a dark edge where the die
+ * went in. Ink is *absorbed*: it wicks along the fibres so its edges are never
+ * quite the edges of the glyph, it gains a little where it spreads, and it lets
+ * the guilloché under it show straight through, because that is what ink on
+ * uncoated stock does and what a `color` property can never do.
+ */
+
+/* Blocked gold: a metal gradient down the letterform, and a specular band that
+   slides along it as the pointer moves — the reason foil looks like foil. */
+.passport-blocked {
+  background-image:
+    linear-gradient(
+      100deg,
+      transparent 41%,
+      oklch(0.99 0.05 95 / 0.95) 50%,
+      transparent 59%
+    ),
+    linear-gradient(
+      180deg,
+      oklch(0.94 0.08 92) 0%,
+      oklch(0.85 0.12 87) 40%,
+      oklch(0.63 0.1 76) 56%,
+      oklch(0.89 0.12 89) 100%
+    );
+  background-size:
+    260% 100%,
+    100% 100%;
+  background-position:
+    var(--pointer-x, 50%) center,
+    center;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  /* The die itself — see `Press` in `passport.tsx` — then the edge it leaves in
+     the board. Not text-shadow: that paints through a transparent fill and
+     leaves a solid ghost behind every letter. */
+  filter: url(#passport-relief) drop-shadow(0 1px 0 oklch(0 0 0 / 0.65));
+  text-shadow: none;
+  transition: background-position 0.14s linear;
+}
+
+/*
+ * Ink on paper.
+ *
+ * `multiply` is the important half: it makes the ink subtractive, so the
+ * guilloché and the formation keep showing through the strokes instead of being
+ * covered by them. The filter is the other half — a fine turbulence displacing
+ * the glyph so its edge wanders a fraction of a pixel the way it does when it
+ * has wicked along a fibre, then a hair of blur pulled back by a gamma, which is
+ * dot gain: the reason printed type is always very slightly fatter than the
+ * type it was set in.
+ *
+ * No white hairline under any of it. An emboss highlight is what web text does
+ * to look raised, and this text is not raised — it soaked in.
+ */
+.passport-ink {
+  mix-blend-mode: multiply;
+  filter: url(#passport-ink);
+  text-shadow: none;
+}
+
+/* Field captions are printed lighter, not greyer — the same ink, less of it. */
+.passport-label {
+  color: var(--passport-ink-soft);
+}
+
+/* Ink soaks into paper rather than sitting on it, so the guilloché has to keep
+   showing through the impression. That is the multiply — and it is also what
+   stops a stamp reading as a badge dropped on top of the page. */
+.passport-stamp {
+  mix-blend-mode: multiply;
+  opacity: 0.95;
+}
+
+@keyframes passport-sweep {
+  0% {
+    transform: translateX(-65%);
+  }
+  20% {
+    transform: translateX(65%);
+  }
+  100% {
+    transform: translateX(65%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .passport-mark-foil,
+  .passport-foil-sweep,
+  .passport-ovd,
+  .passport-ovd-film {
+    animation: none !important;
+  }
+  .passport-mark-foil {
+    transform: translateX(36px);
   }
 }

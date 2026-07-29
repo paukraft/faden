@@ -1,19 +1,21 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, describe, it } from "node:test"
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { openDb } from "../../db/index.ts"
 import { createLessonPlan } from "../../store/lessons.ts"
+import { getMessage } from "../../store/messages.ts"
 import { listCheckResults, listWatchItems } from "../../store/teaching.ts"
 import { createThread, getThread, setPointer } from "../../store/threads.ts"
-import { createWorkspace } from "../../store/workspaces.ts"
+import { createWorkspace, getWorkspace } from "../../store/workspaces.ts"
 import { ThreadHub } from "../../threads/hub.ts"
 import { AssistantTurn, appendUserMessage } from "../../threads/turn.ts"
+import { readPassport } from "../../workspace/passport.ts"
 import { teachingTools } from "./teaching.ts"
 
-const tmp = mkdtempSync(join(tmpdir(), "hekastos-tools-"))
+const tmp = mkdtempSync(join(tmpdir(), "faden-tools-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 let counter = 0
@@ -39,7 +41,13 @@ async function call(
 function fixture(options: { withLesson?: boolean } = {}) {
   const db = openDb(":memory:")
   const hub = new ThreadHub(db)
-  const workspace = createWorkspace(db, { dir: join(tmp, `ws-${++counter}`) })
+  // A whole install per fixture: the Passport is a singleton beside the topic
+  // directories, so sharing one root would leak it between tests.
+  const workspacesDir = join(tmp, `install-${++counter}`)
+  const workspace = createWorkspace(db, {
+    dir: join(workspacesDir, "physics"),
+    title: "Physics",
+  })
   const thread = createThread(db, {
     workspaceId: workspace.id,
     title: "Physics",
@@ -70,7 +78,7 @@ function fixture(options: { withLesson?: boolean } = {}) {
   // assistant messages produced later in the same turn.
   const kinds: { kind: string; pointId: string | null }[] = []
   const tools = teachingTools(
-    { db, hub },
+    { db, hub, workspacesDir },
     {
       threadId: thread.id,
       getTurn: () => turn,
@@ -79,6 +87,7 @@ function fixture(options: { withLesson?: boolean } = {}) {
         turn.tag(tag)
       },
       getTurnId: () => turn.message.turnId,
+      fetchedUrls: () => new Set<string>(),
     }
   )
   const byName = (name: string) => tools.find((t) => t.name === name)
@@ -86,6 +95,7 @@ function fixture(options: { withLesson?: boolean } = {}) {
   return {
     db,
     hub,
+    workspacesDir,
     workspaceId: workspace.id,
     threadId: thread.id,
     turn,
@@ -168,6 +178,87 @@ describe("advance", () => {
     const reply = await call(f.byName("advance"), { kind: "point" })
     assert.match(reply, /Pointer at 1/)
   })
+
+  it("tags a message that has already closed", async () => {
+    // What a turn that writes its prose before building a figure looks like:
+    // the learner has read the message by the time the tools around it run, so
+    // the tag has to reach it after the fact or the outline loses the turn.
+    const f = fixture()
+    f.turn.delta("text", "A wave is a travelling disturbance.")
+    f.turn.finish()
+
+    const tagged: (string | null)[] = []
+    f.hub.subscribe(f.threadId, (frame) => {
+      if (frame.event.type === "message.kind") tagged.push(frame.event.label)
+    })
+
+    await call(f.byName("advance"), { kind: "point", label: "what a wave is" })
+
+    const message = getMessage(f.db, f.turn.id)
+    assert.equal(message?.kind, "point")
+    assert.equal(message?.label, "what a wave is")
+    assert.deepEqual(tagged, ["what a wave is"])
+  })
+})
+
+describe("name_topic", () => {
+  it("names, files and retitles the topic in the row, thread and mission", async () => {
+    const f = fixture()
+    const named: string[] = []
+    f.hub.subscribe(f.threadId, (frame) => {
+      if (frame.event.type === "topic.named") {
+        named.push(
+          `${frame.event.title} — ${frame.event.description} [${frame.event.category}]`
+        )
+      }
+    })
+
+    const dir = getWorkspace(f.db, f.workspaceId)!.dir
+    writeFileSync(
+      join(dir, "MISSION.md"),
+      "# i want to know how satellites stay up\n\n## Why\n\nBecause.\n",
+      "utf8"
+    )
+
+    const reply = await call(f.byName("name_topic"), {
+      title: "Orbital mechanics",
+      description: "Why satellites stay up, without the maths first.",
+      category: "science",
+    })
+
+    assert.match(reply, /Orbital mechanics/)
+    const workspace = getWorkspace(f.db, f.workspaceId)
+    assert.equal(workspace?.title, "Orbital mechanics")
+    assert.equal(
+      workspace?.description,
+      "Why satellites stay up, without the maths first."
+    )
+    assert.equal(workspace?.category, "science")
+    assert.equal(getThread(f.db, f.threadId)?.title, "Orbital mechanics")
+    assert.deepEqual(named, [
+      "Orbital mechanics — Why satellites stay up, without the maths first. [science]",
+    ])
+
+    // The workspace is a directory of markdown that outlives this app and is
+    // read by hand; a heading left saying the old thing is a file disagreeing
+    // with the screen. The line under the name is not written there: ## Why is
+    // the file's own, longer statement of the same thing.
+    const mission = readFileSync(join(dir, "MISSION.md"), "utf8")
+    assert.match(mission, /^# Orbital mechanics\n/)
+    assert.match(mission, /## Why/)
+  })
+
+  it("refuses a name with nothing in it", async () => {
+    const f = fixture()
+    await assert.rejects(
+      call(f.byName("name_topic"), {
+        title: "   ",
+        description: "Anything.",
+        category: "science",
+      })
+    )
+    assert.equal(getWorkspace(f.db, f.workspaceId)?.title, "Physics")
+  })
 })
 
 describe("record_check", () => {
@@ -230,6 +321,55 @@ describe("flag_watch_item", () => {
   })
 })
 
+describe("update_passport", () => {
+  it("writes a section beside the topics rather than inside one", async () => {
+    const f = fixture()
+
+    await call(f.byName("update_passport"), {
+      section: "learning",
+      markdown: "- One point at a time. — physics 2026-07-03 (provisional)",
+    })
+
+    const passport = readPassport(f.workspacesDir)
+    assert.match(passport ?? "", /## How they learn/)
+    assert.match(passport ?? "", /One point at a time/)
+    // Not in the physics workspace: the next topic has to be able to read it.
+    assert.equal(readPassport(join(f.workspacesDir, "physics")), null)
+  })
+
+  it("replaces a section rather than appending to it", async () => {
+    const f = fixture()
+    const write = (markdown: string) =>
+      call(f.byName("update_passport"), { section: "learning", markdown })
+
+    await write("- Proofs only on demand. — physics (provisional)")
+    // Promotion is the same operation as writing: the tutor hands back the line
+    // without the mark, having seen it hold up in a second subject.
+    await write("- Proofs only on demand. — physics, chemistry")
+
+    const passport = readPassport(f.workspacesDir) ?? ""
+    assert.equal(passport.match(/Proofs only on demand/g)?.length, 1)
+    assert.doesNotMatch(passport, /provisional/)
+  })
+
+  it("leaves the other sections alone", async () => {
+    const f = fixture()
+
+    await call(f.byName("update_passport"), {
+      section: "skills",
+      markdown: "- Exponents and scientific notation. — 2026-07-06",
+    })
+    await call(f.byName("update_passport"), {
+      section: "slips",
+      markdown: "- Miscounts zeros when unfolding powers of ten.",
+    })
+
+    const passport = readPassport(f.workspacesDir) ?? ""
+    assert.match(passport, /Exponents and scientific notation/)
+    assert.match(passport, /Miscounts zeros/)
+  })
+})
+
 describe("search_history", () => {
   it("retrieves an older turn by term", async () => {
     const f = fixture()
@@ -267,9 +407,11 @@ describe("tool registration", () => {
     const f = fixture()
     const tools = [
       "advance",
+      "name_topic",
       "record_check",
       "flag_watch_item",
       "clear_watch_item",
+      "update_passport",
       "search_history",
     ]
     for (const name of tools) {

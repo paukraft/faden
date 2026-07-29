@@ -5,7 +5,9 @@ import type {
   ArtifactWithVersions,
   LessonPlan,
   Message as ServerMessage,
+  Source,
   TopicDetailResponse,
+  TopicSummary,
 } from "@workspace/contracts"
 
 import {
@@ -18,6 +20,7 @@ import {
   RELOAD_EVENTS,
   applyEvent,
   messageTime,
+  progressLabel,
   toTopic,
 } from "./topic-store.ts"
 
@@ -73,6 +76,7 @@ function state(over: {
   roadmap?: TopicDetailResponse["roadmap"]
   artifacts?: ArtifactWithVersions[]
   showings?: ArtifactShowing[]
+  sources?: Source[]
   messages?: ServerMessage[]
 }): TopicState {
   const detail: TopicDetailResponse = {
@@ -80,10 +84,14 @@ function state(over: {
       id: "thr_1",
       workspaceId: "wsp_1",
       title: "Physics",
+      description: "Intuition before the equation.",
+      category: "science",
       goal: "Intuition first.",
       lessonNumber: 1,
       lessonCount: 3,
+      lessonsDone: 0,
       pointsDone: 0,
+      archivedAt: null,
       updatedAt: new Date().toISOString(),
     },
     thread: {
@@ -104,19 +112,24 @@ function state(over: {
       id: "wsp_1",
       dir: "/tmp/physics",
       title: "Physics",
+      description: "Intuition before the equation.",
+      category: "science",
       roadmap: over.roadmap ?? [],
+      archivedAt: null,
       createdAt: "2026-07-01T00:00:00.000Z",
     },
     roadmap: over.roadmap ?? [],
     lessons: over.lessons ?? [lesson()],
     artifacts: over.artifacts ?? [],
     showings: over.showings ?? [],
+    sources: over.sources ?? [],
     watchItems: [],
   }
 
   return {
     detail,
     messages: over.messages ?? [],
+    nextBefore: null,
     error: null,
     busy: false,
   }
@@ -308,6 +321,68 @@ describe("artifacts", () => {
   })
 })
 
+describe("citations", () => {
+  const source = (over: Partial<Source> = {}): Source => ({
+    turnId: "trn_1",
+    url: "https://phys.org/news/jwst",
+    title: "JWST sees a filament",
+    host: "phys.org",
+    createdAt: "2026-07-01T00:00:00.000Z",
+    ...over,
+  })
+
+  it("puts the pills under the last thing the turn said", () => {
+    // The tutor cites after it has written the point, so the citing tool call
+    // is the last message of the turn and holds no prose. Pills hung off it
+    // would sit under nothing; pills on the first message would interrupt the
+    // paragraphs that follow.
+    const topic = toTopic(
+      state({
+        sources: [source()],
+        messages: [
+          message({ content: "First half of the point." }),
+          message({ content: "Second half, with the number in it." }),
+          message({ content: "" }),
+        ],
+      })
+    )
+
+    assert.deepEqual(
+      topic.messages.map((m) => m.sources?.length),
+      [undefined, 1]
+    )
+  })
+
+  it("keeps each turn's citations to that turn", () => {
+    const topic = toTopic(
+      state({
+        sources: [
+          source({ turnId: "trn_1" }),
+          source({
+            turnId: "trn_2",
+            url: "https://science.nasa.gov/webb",
+            host: "science.nasa.gov",
+          }),
+        ],
+        messages: [
+          message({ turnId: "trn_1", content: "Taught from phys.org." }),
+          message({ turnId: "trn_2", content: "And from NASA." }),
+          message({ turnId: "trn_3", content: "From what I already knew." }),
+        ],
+      })
+    )
+
+    assert.deepEqual(
+      topic.messages.map((m) => m.sources?.map((s) => s.host)),
+      [["phys.org"], ["science.nasa.gov"], undefined]
+    )
+  })
+
+  it("refetches when a turn cites, so the pills arrive mid-answer", () => {
+    assert.ok(RELOAD_EVENTS.has("source.cited"))
+  })
+})
+
 describe("the stream", () => {
   it("keeps a turn with no lesson under the one before it", () => {
     // `finish_lesson` clears the thread's lesson, so planning turns and the
@@ -385,6 +460,105 @@ describe("the stream", () => {
     )
     assert.deepEqual(conversationOutline(topic)[0]?.entries, [])
   })
+
+  it("keeps a lesson in the legend once its messages page out", () => {
+    // A cold load takes the tail of a months-long thread, and the legend is how
+    // the reader gets back to the rest of it. Built from the transcript, lesson
+    // one would disappear the moment it fell out of the window — and take its
+    // point count with it.
+    const topic = toTopic(
+      state({
+        lessons: [
+          lesson({ id: "lsn_1", slug: "01-motion", status: "done" }),
+          lesson({
+            id: "lsn_2",
+            slug: "02-forces",
+            title: "Forces",
+            status: "active",
+          }),
+        ],
+        currentLessonId: "lsn_2",
+        pointerIndex: 1,
+        messages: [
+          message({ lessonId: "lsn_2", kind: "point", pointId: "p1" }),
+        ],
+      })
+    )
+
+    assert.deepEqual(
+      conversationOutline(topic).map((entry) => [
+        entry.number,
+        entry.title,
+        `${entry.done}/${entry.total}`,
+        entry.entries.length,
+      ]),
+      [
+        // Nothing under lesson one until it is paged back in — the rows are
+        // turns, and none of its are loaded.
+        [1, "Motion", "3/3", 0],
+        [2, "Forces", "1/3", 1],
+      ]
+    )
+  })
+
+  it("leaves a lesson that was planned but never begun out of it", () => {
+    // The tutor drafts a lesson and starts it as two separate moves, so a plan
+    // can exist with nothing said under it. It is not covered, and there is no
+    // divider in the stream to jump to.
+    const topic = toTopic(
+      state({
+        lessons: [
+          lesson({ id: "lsn_1", status: "active" }),
+          lesson({
+            id: "lsn_2",
+            slug: "02-forces",
+            title: "Forces",
+            status: "planned",
+          }),
+        ],
+        messages: [message({ kind: "point", pointId: "p1" })],
+      })
+    )
+
+    assert.deepEqual(
+      conversationOutline(topic).map((entry) => entry.title),
+      ["Motion"]
+    )
+  })
+
+  it("tells two lessons' points apart when they share an id", () => {
+    // Point ids are asked to be unique within a lesson, not across the course,
+    // so "intro" in lesson two is not the "intro" already listed under lesson
+    // one — nor the same row in the legend.
+    const topic = toTopic(
+      state({
+        lessons: [
+          lesson({ id: "lsn_1", slug: "01-motion", status: "done" }),
+          lesson({
+            id: "lsn_2",
+            slug: "02-forces",
+            title: "Forces",
+            status: "active",
+          }),
+        ],
+        currentLessonId: "lsn_2",
+        messages: [
+          message({ lessonId: "lsn_1", kind: "point", pointId: "p1" }),
+          message({ lessonId: "lsn_2", kind: "point", pointId: "p1" }),
+        ],
+      })
+    )
+
+    const rows = conversationOutline(topic).map((lesson) =>
+      lesson.entries.map((entry) => entry.id)
+    )
+    // One row under each lesson, and not the same row listed twice.
+    assert.deepEqual(
+      rows.map((ids) => ids.length),
+      [1, 1]
+    )
+    assert.notDeepEqual(rows[0], rows[1])
+  })
 })
 
 describe("rewinding", () => {
@@ -410,6 +584,49 @@ describe("rewinding", () => {
 
   it("is refetched, because lessons and artifacts went with those turns", () => {
     assert.ok(RELOAD_EVENTS.has("thread.rewound"))
+  })
+})
+
+describe("the progress label", () => {
+  const row = (over: Partial<TopicSummary>): TopicSummary => ({
+    id: "thr_1",
+    workspaceId: "wsp_1",
+    title: "Physics",
+    description: null,
+    category: null,
+    goal: null,
+    lessonNumber: null,
+    lessonCount: 0,
+    lessonsDone: 0,
+    pointsDone: 0,
+    archivedAt: null,
+    updatedAt: "2026-07-01T00:00:00.000Z",
+    ...over,
+  })
+
+  it("says where in the course you are while one is being taught", () => {
+    assert.equal(
+      progressLabel(row({ lessonNumber: 2, lessonCount: 4, lessonsDone: 1 })),
+      "Lesson 2 of 4"
+    )
+  })
+
+  it("says a course is over rather than counting its points", () => {
+    assert.equal(
+      progressLabel(row({ lessonCount: 4, lessonsDone: 4, pointsDone: 13 })),
+      "Course complete"
+    )
+  })
+
+  it("counts points in the gap between two lessons", () => {
+    assert.equal(
+      progressLabel(row({ lessonCount: 4, lessonsDone: 2, pointsDone: 5 })),
+      "5 points"
+    )
+  })
+
+  it("says nothing has happened when nothing has", () => {
+    assert.equal(progressLabel(row({ lessonCount: 4 })), "Not started")
   })
 })
 

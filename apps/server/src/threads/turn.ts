@@ -126,6 +126,11 @@ export class AssistantTurn {
    * Tags the turn once the agent declares what it is doing. Emitted separately
    * because the kind is generally not known until the agent calls `advance`,
    * which happens partway through the turn.
+   *
+   * Deliberately still allowed once the message has closed: a turn that writes
+   * its prose before building a figure has already finished the message the
+   * learner reads by the time the tools around it run, and an untagged message
+   * is one the outline can never find again.
    */
   tag(tag: {
     kind: MessageKind
@@ -133,7 +138,6 @@ export class AssistantTurn {
     label?: string | null
     lessonId?: string | null
   }): void {
-    if (this.#closed) return
     this.message.kind = tag.kind
     if (tag.pointId !== undefined) this.message.pointId = tag.pointId
     if (tag.label !== undefined) this.message.label = tag.label
@@ -223,11 +227,7 @@ export function appendUserMessage(
     content: input.text,
   })
 
-  const attachments = claimAttachments(
-    db,
-    message.id,
-    input.attachments ?? []
-  )
+  const attachments = claimAttachments(db, message.id, input.attachments ?? [])
 
   hub.emit(input.threadId, {
     type: "message.start",

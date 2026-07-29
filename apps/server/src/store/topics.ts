@@ -5,7 +5,13 @@ import type {
   TopicDetailResponse,
   TopicSummary,
 } from "@workspace/contracts"
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  readFileSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs"
 import { resolve } from "node:path"
 import { transact, type Db } from "../db/index.ts"
 import { WORKSPACE_FILES, extractSection } from "../workspace/files.ts"
@@ -13,11 +19,18 @@ import {
   listArtifactShowings,
   listArtifactVersions,
   listArtifacts,
+  slugify,
 } from "./artifacts.ts"
 import { listLessons } from "./lessons.ts"
+import { listSources } from "./sources.ts"
 import { listWatchItems } from "./teaching.ts"
 import { createThread, getThread, listThreads } from "./threads.ts"
-import { createWorkspace, getWorkspace, listWorkspaces } from "./workspaces.ts"
+import {
+  createWorkspace,
+  getWorkspace,
+  listWorkspaces,
+  setWorkspaceArchived,
+} from "./workspaces.ts"
 
 /**
  * A topic is a workspace and the one forever-thread that runs on it.
@@ -86,14 +99,36 @@ function summarize(db: Db, threadId: string): TopicSummary | null {
     id: thread.id,
     workspaceId: workspace.id,
     title: workspace.title,
+    description: workspace.description || null,
+    category: workspace.category,
     goal: readGoal(workspace.dir),
     // Falls back to counting finished lessons when the current one is not on
     // the roadmap — an improvised lesson should still say where you are.
     lessonNumber: current ? (index >= 0 ? index + 1 : done.length + 1) : null,
     lessonCount: Math.max(workspace.roadmap.length, lessons.length),
+    lessonsDone: done.length,
     pointsDone,
+    archivedAt: workspace.archivedAt,
     updatedAt: thread.updatedAt,
   }
+}
+
+/**
+ * Puts a topic away, or takes it back out, and says how the row reads now.
+ *
+ * Takes the thread id because that is what a topic is called everywhere a
+ * client can see, and files the workspace behind it — the subject is what gets
+ * put away, not the conversation about it.
+ */
+export function setTopicArchived(
+  db: Db,
+  threadId: string,
+  archived: boolean
+): TopicSummary | null {
+  const thread = getThread(db, threadId)
+  if (!thread) return null
+  setWorkspaceArchived(db, thread.workspaceId, archived)
+  return summarize(db, threadId)
 }
 
 /** Newest activity first, which is the order they are picked back up in. */
@@ -126,6 +161,7 @@ export function getTopic(db: Db, threadId: string): TopicDetailResponse | null {
     lessons: inRoadmapOrder(listLessons(db, workspace.id), workspace.roadmap),
     artifacts,
     showings: listArtifactShowings(db, threadId),
+    sources: listSources(db, threadId),
     watchItems: listWatchItems(db, workspace.id),
   }
 }
@@ -151,34 +187,68 @@ function inRoadmapOrder(
 
 /** Filesystem-safe directory name for a topic title. */
 function dirSlug(title: string): string {
-  return (
-    title
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 60) || "topic"
-  )
+  return slugify(title) || "topic"
+}
+
+/**
+ * A name to go on with until the tutor picks a real one.
+ *
+ * What the learner types to start a topic is a description — "i want to
+ * understand how satellites stay up" — and the tutor replaces it with a name
+ * in its opening turn. But the directory has to be created now and the sidebar
+ * has to show a row now, so the opening of what they wrote stands in until
+ * `name_topic` arrives, which is a good deal more recognisable than "Untitled".
+ */
+function provisionalTitle(intro: string): string {
+  const line = intro
+    .split("\n")
+    .map((text) => text.trim())
+    .find((text) => text.length > 0)
+  if (!line) return "New topic"
+  if (line.length <= 48) return line
+  // Cut at a word rather than mid-syllable; the ellipsis says it is a stand-in.
+  return `${line.slice(0, 48).replace(/\s+\S*$/, "")}…`
+}
+
+/**
+ * A directory of this topic's own, even when the title is one it shares.
+ *
+ * Two topics called "Physics" slug the same, and `createWorkspace` hands back
+ * the row that already owns a directory rather than making a second — so
+ * without this the newer topic quietly moves into the older one's notes,
+ * lessons and artifact namespace, and disappears from the list, which shows
+ * one thread per workspace. A directory left behind counts as taken too: it
+ * still holds the markdown of whoever wrote it.
+ */
+function freeDir(db: Db, workspacesDir: string, title: string): string {
+  const base = dirSlug(title)
+  for (let n = 1; n <= 999; n++) {
+    const dir = resolve(workspacesDir, n === 1 ? base : `${base}-${n}`)
+    const claimed = db.prepare(`SELECT 1 FROM workspace WHERE dir = ?`).get(dir)
+    if (!claimed && !existsSync(dir)) return dir
+  }
+  throw new Error(`No free directory for "${title}" under ${workspacesDir}`)
 }
 
 /**
  * Headings and nothing else.
  *
- * The blanks are the tutor's to fill in from the intake conversation, and the
- * notes to it are HTML comments so an unfilled section reads as empty rather
- * than as a sentence the learner never said.
+ * The blanks are the tutor's to fill in from what the learner typed to open the
+ * topic, and the notes to it are HTML comments so an unfilled section reads as
+ * empty rather than as a sentence the learner never said.
  */
-const MISSION_TEMPLATE = (title: string, goal: string | undefined) =>
+const MISSION_TEMPLATE = (title: string) =>
   [
     `# ${title}`,
     "",
     "## Why",
     "",
-    goal?.trim() ?? "<!-- Ask them, then write it here in their words. -->",
+    "<!-- Their opening message, in their words. Ask only what it left open. -->",
     "",
     "## Ground rules",
     "",
-    "<!-- Pacing and style preferences, as they emerge. -->",
+    "<!-- Pacing and style preferences, as they emerge. The ones that would " +
+      "hold in any subject belong in the Passport instead. -->",
     "",
     "## Roadmap",
     "",
@@ -193,23 +263,27 @@ const MISSION_TEMPLATE = (title: string, goal: string | undefined) =>
 /**
  * Starts a topic: directory, mission file, workspace row and thread.
  *
+ * `intro` is what the learner typed to begin — what they want to learn, in
+ * their words. It is not a title and is not treated as one: it opens the
+ * conversation as their first message, and the tutor names the topic from it.
+ *
  * The mission file is a stub rather than a finished document — the tutor's
  * first job is the intake conversation, and a mission written by a form is
  * exactly the generic starting point the whole system exists to avoid.
  */
 export function createTopic(
   db: Db,
-  input: { title: string; goal?: string | undefined; workspacesDir: string }
+  input: { intro: string; workspacesDir: string }
 ): TopicSummary {
-  const title = input.title.trim() || "Untitled"
-  const dir = resolve(input.workspacesDir, dirSlug(title))
+  const title = provisionalTitle(input.intro)
+  const dir = freeDir(db, input.workspacesDir, title)
 
   const workspace = createWorkspace(db, { dir, title })
   const thread = createThread(db, { workspaceId: workspace.id, title })
 
   const mission = resolve(dir, WORKSPACE_FILES.mission)
   if (!existsSync(mission)) {
-    writeFileSync(mission, MISSION_TEMPLATE(title, input.goal), "utf8")
+    writeFileSync(mission, MISSION_TEMPLATE(title), "utf8")
   }
 
   const summary = summarize(db, thread.id)
@@ -244,33 +318,56 @@ export function deleteTopic(
   if (!workspace) return false
 
   // Read while the rows are still there: the directories are not derivable
-  // afterwards, and the artifacts one is namespaced by a slug the artifact rows
-  // are the only record of.
+  // afterwards, and an artifact's own is namespaced by a topic and slug the
+  // artifact rows are the only record of.
   const threads = listThreads(db, workspace.id)
-  const artifactDirs = (
+  const owned = (
     db
       .prepare(
-        `SELECT DISTINCT topic FROM artifact
+        `SELECT topic, slug FROM artifact
           WHERE thread_id IN (SELECT id FROM thread WHERE workspace_id = ?)`
       )
-      .all(workspace.id) as unknown as { topic: string }[]
-  )
-    .map((row) => row.topic)
-    .filter((topic) => topic.length > 0)
-    .map((topic) => resolve(options.artifactsSrcDir, topic))
+      .all(workspace.id) as unknown as { topic: string; slug: string }[]
+  ).filter((row) => row.topic.length > 0 && row.slug.length > 0)
 
   transact(db, () => {
     db.prepare(`DELETE FROM workspace WHERE id = ?`).run(workspace.id)
   })
 
+  // The topic namespace is the tutor's word for a subject, not this topic's
+  // name, so two learners studying physics write into the same directory.
+  // Removing it wholesale takes figures that another topic still lists — so
+  // only artifact directories go, and only those nothing left alive claims.
+  const claimed = new Set(
+    (
+      db.prepare(`SELECT topic, slug FROM artifact`).all() as unknown as {
+        topic: string
+        slug: string
+      }[]
+    ).map((row) => `${row.topic}/${row.slug}`)
+  )
+
   for (const dir of [
     workspace.dir,
     ...threads.flatMap((one) => one.piSessionPath ?? []),
-    ...artifactDirs,
+    ...owned
+      .filter((row) => !claimed.has(`${row.topic}/${row.slug}`))
+      .map((row) => resolve(options.artifactsSrcDir, row.topic, row.slug)),
   ]) {
     // The learner's own directory: they may well have tidied it themselves, and
     // a missing one is the outcome asked for.
     rmSync(dir, { recursive: true, force: true })
+  }
+
+  // Whatever namespace that emptied is litter of ours, not the learner's.
+  // `rmdir` refuses a directory with anything left in it, which is exactly the
+  // test that has to be made here.
+  for (const topic of new Set(owned.map((row) => row.topic))) {
+    try {
+      rmdirSync(resolve(options.artifactsSrcDir, topic))
+    } catch {
+      // Another topic still has figures here.
+    }
   }
 
   return true

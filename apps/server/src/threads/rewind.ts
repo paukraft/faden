@@ -2,6 +2,7 @@ import type { LessonStatus, RoadmapEntry } from "@workspace/contracts"
 import { type Db, transact } from "../db/index.ts"
 import { getLesson, setLessonStatus } from "../store/lessons.ts"
 import { getMessage } from "../store/messages.ts"
+import { dropSources } from "../store/sources.ts"
 import { getThread, setPointer } from "../store/threads.ts"
 import { setRoadmap } from "../store/workspaces.ts"
 import type { ThreadHub } from "./hub.ts"
@@ -84,6 +85,8 @@ export function rewindThread(
       .run(threadId, target.ordinal).changes
 
     dropArtifacts(db, threadId, turnIds)
+    // Citations belong to the turn that made them, and that turn is gone.
+    dropSources(db, turnIds)
     dropCheckResults(db, threadId, boundary)
 
     restoreLessons(db, thread.workspaceId, threadId, boundary, at)

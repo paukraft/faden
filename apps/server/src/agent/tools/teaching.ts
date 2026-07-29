@@ -3,9 +3,11 @@ import {
   AdvanceParams,
   ClearWatchItemParams,
   FlagWatchItemParams,
+  NameTopicParams,
   RecordCheckParams,
   SearchHistoryParams,
   TOOL_NAMES,
+  UpdatePassportParams,
   type MessageKind,
 } from "@workspace/contracts"
 import {
@@ -20,13 +22,18 @@ import {
   flagWatchItem,
   recordCheck,
 } from "../../store/teaching.ts"
-import { getThread, setPointer } from "../../store/threads.ts"
+import { getThread, setPointer, setThreadTitle } from "../../store/threads.ts"
+import { getWorkspace, setWorkspaceName } from "../../store/workspaces.ts"
 import type { ThreadHub } from "../../threads/hub.ts"
+import { retitleMission } from "../../workspace/files.ts"
+import { updatePassportSection } from "../../workspace/passport.ts"
 import type { ToolContext } from "../piDriver.ts"
 
 export interface TeachingToolDeps {
   db: Db
   hub: ThreadHub
+  /** Where the topic directories live, and with them the Knowledge Passport. */
+  workspacesDir: string
 }
 
 const ok = (text: string) => ({
@@ -46,7 +53,7 @@ export function teachingTools(
   deps: TeachingToolDeps,
   context: ToolContext
 ): ToolDefinition[] {
-  const { db, hub } = deps
+  const { db, hub, workspacesDir } = deps
   const { threadId, tagTurn } = context
 
   const advance = defineTool({
@@ -109,13 +116,64 @@ export function teachingTools(
     },
   })
 
+  const nameTopic = defineTool({
+    name: TOOL_NAMES.nameTopic,
+    label: "Name topic",
+    description:
+      "Name this topic. Call it once, in your opening turn, before you ask " +
+      "anything.\n\n" +
+      "It is sitting under the sentence the learner typed to start it, which " +
+      "is a description and not a name. Replace that with what this course " +
+      "is about: two or three words, in their framing rather than a " +
+      "curriculum's, a line under it saying what the course is for, and the " +
+      "shelf it belongs on. Call it again later only if the course genuinely " +
+      "turns into a different subject.",
+    promptSnippet:
+      "name_topic — name and file the topic from what the learner asked for",
+    parameters: NameTopicParams,
+    execute: async (_id, params) => {
+      const title = params.title.trim()
+      if (!title) throw new Error("A topic needs a name with something in it.")
+      const description = params.description.trim()
+
+      const thread = getThread(db, threadId)
+      if (!thread) throw new Error(`Unknown thread: ${threadId}`)
+      const workspace = getWorkspace(db, thread.workspaceId)
+      if (!workspace) throw new Error("Workspace missing")
+
+      setWorkspaceName(db, workspace.id, {
+        title,
+        description,
+        category: params.category,
+      })
+      setThreadTitle(db, threadId, title)
+      // The directory of markdown outlives this app and is read by hand, so
+      // the name has to reach the file as well as the row. Not the line under
+      // it: MISSION.md's own Why says the same thing at length, and two
+      // statements of purpose in one file drift apart.
+      retitleMission(workspace.dir, title)
+
+      hub.emit(threadId, {
+        type: "topic.named",
+        title,
+        description,
+        category: params.category,
+      })
+
+      return ok(`This topic is now called "${title}".`)
+    },
+  })
+
   const recordCheckTool = defineTool({
     name: TOOL_NAMES.recordCheck,
     label: "Record check",
     description:
       "Score the learner's answer to a check question. Recorded as data so " +
       "the learning record's score table is assembled rather than rewritten, " +
-      "and so this check can come back later as spaced repetition.",
+      "and so this check can come back later as spaced repetition.\n\n" +
+      "Score what the check was actually testing: an answer that does the real " +
+      "work and misses a label you did not set out to test is correct, while a " +
+      "fluent recital that gets the substance wrong is not.",
     promptSnippet: "record_check — score an answer (correct/partial/wrong)",
     parameters: RecordCheckParams,
     execute: async (_id, params) => {
@@ -197,6 +255,32 @@ export function teachingTools(
     },
   })
 
+  const updatePassport = defineTool({
+    name: TOOL_NAMES.updatePassport,
+    label: "Update Passport",
+    description:
+      "Rewrite one section of the Knowledge Passport — the file that follows " +
+      "this learner into every subject they study. Write here only what a " +
+      "tutor of a different subject would teach differently for knowing: how " +
+      "they want to be taught, a skill they now own, a mistake that will " +
+      "follow them. What happened in this lesson is evidence, and belongs in " +
+      "the workspace notes instead.\n\n" +
+      "When the learner *states* a preference — asks for something, or " +
+      "complains about how you are teaching — write it here in that same " +
+      "turn, unmarked: they told you about themselves, and having to tell you " +
+      "twice is this file failing. Mark only what you **inferred** from their " +
+      "behaviour as provisional, and let a second subject be what confirms " +
+      "it — a Passport that generalised from one bad afternoon describes " +
+      "someone who does not exist.",
+    promptSnippet:
+      "update_passport — carry a fact about the learner across subjects",
+    parameters: UpdatePassportParams,
+    execute: async (_id, params) => {
+      updatePassportSection(workspacesDir, params.section, params.markdown)
+      return ok(`Passport section "${params.section}" rewritten.`)
+    },
+  })
+
   const searchHistory = defineTool({
     name: TOOL_NAMES.searchHistory,
     label: "Search history",
@@ -229,5 +313,13 @@ export function teachingTools(
     },
   })
 
-  return [advance, recordCheckTool, flagWatch, clearWatch, searchHistory]
+  return [
+    advance,
+    nameTopic,
+    recordCheckTool,
+    flagWatch,
+    clearWatch,
+    updatePassport,
+    searchHistory,
+  ]
 }

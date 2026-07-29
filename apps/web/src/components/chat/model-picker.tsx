@@ -58,7 +58,7 @@ function ReasoningBars({
 
 /** Both triggers stay out of the way until you go looking for them. */
 const trigger =
-  "rounded-lg border-transparent bg-transparent px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground dark:bg-transparent dark:hover:bg-accent"
+  "rounded-lg border-transparent bg-transparent px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground dark:bg-transparent dark:hover:bg-accent pointer-coarse:h-9"
 
 /**
  * Model and how hard it thinks — one control, since the second only makes sense
@@ -82,7 +82,10 @@ export function ModelPicker({
   const levels = selected?.reasoningLevels ?? []
 
   return (
-    <div className="flex items-center gap-0.5">
+    // The pair gives ground from the left: a narrow window takes the model's
+    // name down to as much of it as fits, because the rung it is thinking at is
+    // two glyphs wide and there is nothing to gain by squeezing that instead.
+    <div className="flex min-w-0 items-center gap-0.5">
       <Select
         value={value.modelId}
         // nothing clears the selection, so the null branch never fires
@@ -90,12 +93,15 @@ export function ModelPicker({
           if (next) onChange(withModel(catalogue, value, next))
         }}
       >
-        <SelectTrigger className={trigger} aria-label="Model">
+        <SelectTrigger
+          className={cn(trigger, "min-w-0 *:data-[slot=select-value]:min-w-0")}
+          aria-label="Model"
+        >
           <SelectValue>
             {() => (
               <Fragment>
                 {SelectedLogo ? <SelectedLogo className="size-3.5" /> : null}
-                {selected?.name ?? "Model"}
+                <span className="truncate">{selected?.name ?? "Model"}</span>
               </Fragment>
             )}
           </SelectValue>
@@ -142,12 +148,19 @@ export function ModelPicker({
             if (next) onChange({ ...value, reasoning: next as ReasoningLevel })
           }}
         >
-          <SelectTrigger className={trigger} aria-label="Reasoning effort">
+          <SelectTrigger
+            className={cn(trigger, "shrink-0")}
+            aria-label="Reasoning effort"
+          >
             <SelectValue>
               {(level: ReasoningLevel) => (
                 <Fragment>
                   <ReasoningBars levels={levels} level={level} />
-                  {reasoningLabels[level]}
+                  {/* The bars already say it, and on a phone the word is what
+                      pushes the model's name out of its own control. */}
+                  <span className="hidden sm:inline">
+                    {reasoningLabels[level]}
+                  </span>
                 </Fragment>
               )}
             </SelectValue>

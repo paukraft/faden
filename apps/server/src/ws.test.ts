@@ -20,7 +20,7 @@ import { ThreadHub } from "./threads/hub.ts"
 import { appendUserMessage } from "./threads/turn.ts"
 import { attachWebSocket } from "./ws.ts"
 
-const tmp = mkdtempSync(join(tmpdir(), "hekastos-ws-"))
+const tmp = mkdtempSync(join(tmpdir(), "faden-ws-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 let counter = 0
@@ -59,6 +59,7 @@ async function harness(
     port: 0,
     artifactPort: 0,
     artifactsSrcDir: join(tmp, "artifacts-src"),
+    artifactsBaseDir: join(tmp, "artifacts-base"),
     host: "127.0.0.1",
     token: options.token ?? null,
   }
@@ -1229,6 +1230,10 @@ describe("provider logins", () => {
       disabledProviders: [],
       defaultModel: "openai-codex/gpt-5.6-sol",
       defaultReasoning: "high",
+      // Untouched by this command, and the whole record is compared so that a
+      // setting quietly changed by another one shows up here.
+      learnerName: null,
+      character: "standard",
     })
 
     client.close()

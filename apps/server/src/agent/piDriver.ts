@@ -20,6 +20,7 @@ import { isImageAttachment } from "@workspace/contracts"
 import type { Db } from "../db/index.ts"
 import { newId } from "../ids.ts"
 import { getPreferences, isDisabled } from "../store/preferences.ts"
+import { normalizeUrl } from "../store/sources.ts"
 import {
   getThread,
   setPiSessionPath,
@@ -51,10 +52,14 @@ import {
  * anything — so opening the conversation is exactly what is still owed.
  */
 const OPENING_PROMPT =
-  "[the learner just started this topic] They have given you the subject " +
-  "and nothing else. Open the conversation: greet them briefly and ask " +
-  "what they are after — why this, what they already have, how far they " +
-  "want to go. Ask, then stop. Teach nothing yet."
+  "[the learner just started this topic] Open the conversation: name it with " +
+  "`name_topic`, then greet them briefly and ask what they are after — why " +
+  "this, what they already have, how far they want to go. Ask, then stop. " +
+  "Teach nothing yet."
+
+/** The same, carrying the words they started the topic with. */
+const openingPrompt = (intro: string) =>
+  `${OPENING_PROMPT}\n\nWhat they typed to start it:\n\n${intro}`
 
 /**
  * What Next actually asks for.
@@ -66,6 +71,19 @@ const OPENING_PROMPT =
 const ADVANCE_PROMPT =
   "[the learner pressed Next] Deliver the next point in the queue. " +
   "One point only, then stop."
+
+/**
+ * How long the catalogue may go without asking pi.dev what it has missed.
+ *
+ * Pi throttles the fetch itself — four hours between real requests, and an
+ * ETag on the one that follows — so this is a ceiling on staleness rather than
+ * a poll interval: a server left running for a week still learns about models
+ * released during it, at the cost of a handful of conditional GETs.
+ */
+const CATALOGUE_REFRESH_MS = 6 * 60 * 60 * 1000
+
+/** Long enough for a cold catalogue fetch, short enough to not stall a boot. */
+const CATALOGUE_FETCH_TIMEOUT_MS = 5_000
 
 /**
  * Pi's inline image block, structurally. Its own `ImageContent` lives in
@@ -135,10 +153,11 @@ export interface ToolContext {
    * Declare what this turn is: its kind, the point it serves, and its name.
    *
    * Applies to the current assistant message and to any further ones produced by
-   * the same prompt. That matters because a tool call and the prose that follows
-   * it are two separate assistant messages in Pi: `advance` necessarily runs
-   * during the tool-call message, but the tag belongs on the message the learner
-   * actually reads.
+   * the same prompt. That matters because a tool call and the prose around it
+   * are separate assistant messages in Pi: `advance` necessarily runs during a
+   * tool-call message, while the tag belongs on the one the learner reads —
+   * which is the next message when the tools come first, and one that has
+   * already closed when the prose does.
    */
   tagTurn: (tag: TurnTag) => void
   /**
@@ -149,6 +168,18 @@ export interface ToolContext {
    * message the tool actually ran in.
    */
   getTurnId: () => string | null
+  /**
+   * Every url this turn's tools actually returned, normalized.
+   *
+   * What makes a citation checkable. The driver sees every tool result, so it
+   * knows which pages were really retrieved — and a model naming one it only
+   * remembers is telling the learner to go and read something that may not
+   * exist. Collected from all tools rather than the web ones by name: a url in
+   * a file the tutor read is as real as one a search returned, and a list of
+   * tool names to keep in step with an extension is a list that falls out of
+   * step.
+   */
+  fetchedUrls: () => ReadonlySet<string>
 }
 
 interface ThreadSession {
@@ -156,12 +187,30 @@ interface ThreadSession {
   unsubscribe: () => void
   /** The assistant message currently streaming, if any. */
   turnRef: { current: AssistantTurn | null }
+  /**
+   * The last message of this turn that actually said something, once closed.
+   *
+   * Where a tag goes when nothing is streaming — which is every tool call made
+   * after the prose was written. Empty tool-call messages are never candidates:
+   * they are filtered out of the transcript, so a tag landing there is lost.
+   */
+  spokenRef: { current: AssistantTurn | null }
   turnId: string | null
   running: boolean
   /** Set when a provider error was reported on the message itself. */
   failed: boolean
+  /**
+   * Set when this turn was stopped on purpose.
+   *
+   * An aborted prompt rejects like any other failure, and from the rejection
+   * alone the two are indistinguishable — so the one thing that tells them
+   * apart is knowing the stop was asked for.
+   */
+  interrupted: boolean
   /** Tag declared this prompt, carried onto later messages of the same turn. */
   tagRef: { current: TurnTag | null }
+  /** Urls this turn's tool results carried — what `cite` is checked against. */
+  fetched: Set<string>
   /** Model this session is currently set to, as `provider/id`. */
   model: string | undefined
   reasoning: ReasoningLevel | undefined
@@ -227,6 +276,8 @@ export class PiDriver implements TurnDriver {
   readonly #maxTurnsPerSession: number
   /** Shared across threads: it owns credentials and the model catalogue. */
   #modelRuntime: Promise<ModelRuntime> | null = null
+  /** Keeps that catalogue current while the process stays up. */
+  #catalogueTimer: ReturnType<typeof setInterval> | null = null
   /**
    * Per-request ceilings a provider has actually enforced, by `provider/id`.
    *
@@ -251,8 +302,50 @@ export class PiDriver implements TurnDriver {
 
   /** Shared with the HTTP layer, which lists what the learner can pick from. */
   runtime(): Promise<ModelRuntime> {
-    this.#modelRuntime ??= ModelRuntime.create()
+    this.#modelRuntime ??= this.#startRuntime()
     return this.#modelRuntime
+  }
+
+  /**
+   * The catalogue, brought up to date and kept there.
+   *
+   * Pi ships a catalogue baked in at its own release and overlays whatever
+   * pi.dev has learned since, but only when asked over the network — left to
+   * its defaults it reads the overlay it cached last time and no further, so a
+   * model released after the last `pi` upgrade would need one from us to
+   * appear. Asking is the whole point: the picker should show the models that
+   * exist, not the ones that existed when this was installed.
+   */
+  async #startRuntime(): Promise<ModelRuntime> {
+    const runtime = await ModelRuntime.create({
+      allowModelNetwork: true,
+      modelRefreshTimeoutMs: CATALOGUE_FETCH_TIMEOUT_MS,
+    })
+
+    this.#catalogueTimer = setInterval(() => {
+      void this.#refreshCatalogue(runtime)
+    }, CATALOGUE_REFRESH_MS)
+    // Nothing here is worth holding the process open for.
+    this.#catalogueTimer.unref()
+
+    return runtime
+  }
+
+  /**
+   * A refresh nobody is waiting on: it runs between requests and the next
+   * `/api/models` picks up whatever it found. A failure is silent on purpose —
+   * pi.dev being unreachable costs the overlay, not the catalogue.
+   */
+  async #refreshCatalogue(runtime: ModelRuntime): Promise<void> {
+    const abort = new AbortController()
+    const timeout = setTimeout(() => abort.abort(), CATALOGUE_FETCH_TIMEOUT_MS)
+    try {
+      await runtime.refresh({ allowNetwork: true, signal: abort.signal })
+    } catch {
+      // Kept as-is until the next tick.
+    } finally {
+      clearTimeout(timeout)
+    }
   }
 
   /**
@@ -333,14 +426,23 @@ export class PiDriver implements TurnDriver {
   }
 
   /**
-   * The topic was just created and the learner has said nothing yet.
+   * The topic was just created, and what the learner typed to start it is the
+   * first thing said in it.
    *
-   * Nothing is recorded as theirs — they typed a subject into a dialog, not a
-   * message — and the tutor opens with the intake conversation the doctrine
-   * asks for, so a new topic is a first question rather than a blank page.
+   * Recorded as their message, because that is what it is: they wrote a
+   * sentence in the same box they will answer every question in, not a title
+   * in a form. The tutor names the topic from it and opens with the intake
+   * conversation the doctrine asks for.
    */
-  async begin(threadId: string, choice?: ModelChoice): Promise<void> {
-    await this.#startTurn(threadId, OPENING_PROMPT, { choice })
+  async begin(
+    threadId: string,
+    intro: string,
+    choice?: ModelChoice
+  ): Promise<void> {
+    await this.#startTurn(threadId, openingPrompt(intro), {
+      choice,
+      recordUser: intro,
+    })
   }
 
   async send(
@@ -487,7 +589,7 @@ export class PiDriver implements TurnDriver {
   async interrupt(threadId: string): Promise<void> {
     const entry = this.#sessions.get(threadId)
     if (!entry?.running) return
-    await entry.session.abort()
+    await stop(entry)
   }
 
   /**
@@ -506,7 +608,7 @@ export class PiDriver implements TurnDriver {
     const fromPath = getThread(this.#db, threadId)?.piSessionPath ?? null
 
     if (previous) {
-      await previous.session.abort().catch(() => {})
+      await stop(previous).catch(() => {})
       previous.unsubscribe()
       previous.session.dispose()
       this.#sessions.delete(threadId)
@@ -534,16 +636,31 @@ export class PiDriver implements TurnDriver {
     if (entry) entry.pendingRoll = reason
   }
 
+  /**
+   * The same, for every session in memory.
+   *
+   * For a change that is not about any one thread: the system prompt is built
+   * at session start, so a setting every course reads — what to call the
+   * learner, how the tutor sounds — would otherwise reach the courses not
+   * currently loaded and no others. Threads with no live session need nothing;
+   * they build their prompt from current state when they next start one.
+   */
+  scheduleRollAll(reason: RollReason): void {
+    for (const entry of this.#sessions.values()) entry.pendingRoll = reason
+  }
+
   async release(threadId: string): Promise<void> {
     const entry = this.#sessions.get(threadId)
     if (!entry) return
-    if (entry.running) await entry.session.abort().catch(() => {})
+    if (entry.running) await stop(entry).catch(() => {})
     entry.unsubscribe()
     entry.session.dispose()
     this.#sessions.delete(threadId)
   }
 
   async shutdown(): Promise<void> {
+    if (this.#catalogueTimer) clearInterval(this.#catalogueTimer)
+    this.#catalogueTimer = null
     await Promise.all(
       [...this.#sessions.keys()].map((threadId) =>
         this.release(threadId).catch(() => {})
@@ -616,6 +733,7 @@ export class PiDriver implements TurnDriver {
     // Built before the session, because the session needs the tools; the tools
     // reach the live turn through this box.
     const turnRef: { current: AssistantTurn | null } = { current: null }
+    const spokenRef: { current: AssistantTurn | null } = { current: null }
     const tagRef: { current: TurnTag | null } = { current: null }
 
     // What this turn asked for, else what the thread last used, else the
@@ -682,9 +800,14 @@ export class PiDriver implements TurnDriver {
                     lessonId: this.#currentLesson(threadId),
                   }
                   tagRef.current = stamped
-                  turnRef.current?.tag(stamped)
+                  // Live message if there is one, else the prose this turn has
+                  // already delivered. Held either way, because more messages
+                  // usually follow and they carry the same tag.
+                  ;(turnRef.current ?? spokenRef.current)?.tag(stamped)
                 },
                 getTurnId: () => this.#sessions.get(threadId)?.turnId ?? null,
+                fetchedUrls: () =>
+                  this.#sessions.get(threadId)?.fetched ?? new Set<string>(),
               }),
             }
           : {}),
@@ -703,7 +826,9 @@ export class PiDriver implements TurnDriver {
       session: created.session,
       unsubscribe: () => {},
       turnRef,
+      spokenRef,
       tagRef,
+      fetched: new Set(),
       model: modelSpec,
       reasoning,
       contextWindow,
@@ -712,6 +837,7 @@ export class PiDriver implements TurnDriver {
       turnId: null,
       running: false,
       failed: false,
+      interrupted: false,
       turns: 0,
       pendingRoll: null,
     }
@@ -738,7 +864,13 @@ export class PiDriver implements TurnDriver {
 
     entry.running = true
     entry.failed = false
+    entry.interrupted = false
     entry.tagRef.current = null
+    entry.spokenRef.current = null
+    // Per turn, not per session: a citation says this turn read the page, and
+    // one carried over from an hour ago would let a later turn claim a source
+    // it never opened.
+    entry.fetched.clear()
     entry.turnId = newId("turn")
 
     const attachments = options.attachments ?? []
@@ -787,17 +919,23 @@ export class PiDriver implements TurnDriver {
       failure = error
     }
 
+    const outcome = turnOutcome({
+      failure,
+      interrupted: entry.interrupted,
+      failed: entry.failed,
+    })
+
     // Pi may end a prompt without a message_end if it was aborted or errored, so
     // never leave a message streaming forever.
     if (entry.turnRef.current) {
-      entry.turnRef.current.finish(failure ? "error" : "interrupted")
+      entry.turnRef.current.finish(outcome.status)
       entry.turnRef.current = null
     }
 
-    if (failure) {
+    if (outcome.error !== null) {
       this.#hub.emit(threadId, {
         type: "error",
-        message: failure instanceof Error ? failure.message : String(failure),
+        message: outcome.error,
         code: null,
       })
     }
@@ -805,7 +943,7 @@ export class PiDriver implements TurnDriver {
     this.#hub.emit(threadId, {
       type: "turn.end",
       turnId: entry.turnId,
-      reason: failure || entry.failed ? "error" : "complete",
+      reason: outcome.reason,
     })
 
     entry.running = false
@@ -891,8 +1029,16 @@ export class PiDriver implements TurnDriver {
         // silently empty assistant reply that looks like the model said nothing.
         const failure = providerError(event.message)
         if (failure) {
-          entry.turnRef.current.finish("error")
+          // An abort is recorded here the same way, worded "Request was
+          // aborted" — so a stop the learner pressed reaches this line looking
+          // exactly like a provider giving out, and only the flag says it was
+          // asked for. The half-written answer stays either way; what changes
+          // is whether they are told something went wrong about it.
+          const stopped = entry.interrupted
+          entry.turnRef.current.finish(stopped ? "interrupted" : "error")
           entry.turnRef.current = null
+          if (stopped) return
+
           entry.failed = true
           this.#hub.emit(threadId, {
             type: "error",
@@ -902,7 +1048,12 @@ export class PiDriver implements TurnDriver {
           return
         }
 
-        entry.turnRef.current.finish("complete")
+        const finished = entry.turnRef.current
+        finished.finish("complete")
+        // Only a message with words in it: this is where a later `advance`
+        // puts its tag, and the tool-call messages around it never reach the
+        // screen.
+        if (finished.text.trim()) entry.spokenRef.current = finished
         entry.turnRef.current = null
         return
       }
@@ -936,12 +1087,14 @@ export class PiDriver implements TurnDriver {
       }
 
       case "tool_execution_end": {
+        const result = safeJson(event.result)
+        if (!event.isError) collectUrls(entry.fetched, result)
         this.#hub.emit(threadId, {
           type: "tool.end",
           callId: event.toolCallId,
           ok: !event.isError,
-          resultJson: event.isError ? null : safeJson(event.result),
-          error: event.isError ? safeJson(event.result) : null,
+          resultJson: event.isError ? null : result,
+          error: event.isError ? result : null,
         })
         return
       }
@@ -950,6 +1103,64 @@ export class PiDriver implements TurnDriver {
         return
     }
   }
+}
+
+/**
+ * How a finished prompt is reported: what the message is marked, what the turn
+ * ended as, and whether the learner is told anything went wrong.
+ *
+ * The distinction the rest of this cannot make on its own is between a prompt
+ * that rejected because the provider gave out and one that rejected because
+ * something here aborted it. They arrive as the same rejection — Pi's is worded
+ * "Request was aborted" — so only the flag says which, and without it a stop the
+ * learner pressed themselves is shown back to them as an error.
+ */
+export function turnOutcome({
+  failure,
+  interrupted,
+  failed,
+}: {
+  /** What `prompt()` rejected with, if it did. */
+  failure: unknown
+  /** Whether the abort was ours. */
+  interrupted: boolean
+  /** Whether a provider error was recorded on the message itself. */
+  failed: boolean
+}): {
+  status: "error" | "interrupted"
+  reason: "complete" | "aborted" | "error"
+  /** What to tell the learner, or null when there is nothing to apologise for. */
+  error: string | null
+} {
+  if (interrupted) {
+    return { status: "interrupted", reason: "aborted", error: null }
+  }
+  if (failure !== null && failure !== undefined) {
+    return {
+      status: "error",
+      reason: "error",
+      error: failure instanceof Error ? failure.message : String(failure),
+    }
+  }
+  return {
+    status: "interrupted",
+    reason: failed ? "error" : "complete",
+    error: null,
+  }
+}
+
+/**
+ * Ends the running prompt on purpose.
+ *
+ * Aborting is the only way to stop Pi mid-answer, and it surfaces as the prompt
+ * rejecting — indistinguishable, at the catch, from a provider giving out. The
+ * flag is what tells the turn which one it was, so a stop nobody should be
+ * apologised to for is not reported as a failure. Every abort in this file goes
+ * through here for that reason.
+ */
+async function stop(entry: ThreadSession): Promise<void> {
+  entry.interrupted = true
+  await entry.session.abort()
 }
 
 /**
@@ -999,5 +1210,28 @@ function safeJson(value: unknown): string {
     return JSON.stringify(value) ?? "null"
   } catch {
     return JSON.stringify(String(value))
+  }
+}
+
+/** Nothing that could end a url in prose, JSON or markdown. */
+const URL_PATTERN = /https?:\/\/[^\s"'<>)\]}\\]+/g
+/** Enough for the longest search this turn could plausibly have run. */
+const MAX_FETCHED_URLS = 500
+
+/**
+ * Harvests the pages a tool result mentions, so a citation can be checked
+ * against them.
+ *
+ * Read out of the serialized result rather than out of a known field: search
+ * providers, fetchers and plain file reads all put urls in different places,
+ * and a citation only needs to know the page was really there. Trailing
+ * punctuation is trimmed because a url at the end of a sentence keeps the full
+ * stop, and `normalizeUrl` settles the rest.
+ */
+export function collectUrls(into: Set<string>, resultJson: string): void {
+  for (const [match] of resultJson.matchAll(URL_PATTERN)) {
+    if (into.size >= MAX_FETCHED_URLS) return
+    const parsed = normalizeUrl(match.replace(/[.,;:!?]+$/, ""))
+    if (parsed) into.add(parsed.key)
   }
 }

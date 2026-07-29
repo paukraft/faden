@@ -8,6 +8,18 @@
 @import "@workspace/ui/globals.css";
 
 /*
+ * The instance tree, named explicitly.
+ *
+ * Tailwind's own file discovery skips anything `.gitignore` excludes, and this
+ * installation's artifacts are excluded on purpose — they are what a learner
+ * has been taught, not part of Faden. Without this line they are scanned by
+ * nothing: every utility an artifact uses and no other file happens to use is
+ * simply never generated, so `fill-chart-2` falls back to black and the figure
+ * renders as a solid rectangle. An `@source` overrides the exclusion.
+ */
+@source "./instance/**/*.{ts,tsx}";
+
+/*
  * Artifacts arrive while the dev server is running, and Vite only watches
  * modules something already imports — so nothing invalidates this stylesheet
  * when one lands, Tailwind rebuilds from the tree it found at startup, and the
@@ -17,6 +29,83 @@
  * `register_artifact` touches this file for exactly that reason. Detection
  * finds the file fine once something asks it to look.
  */
+
+/*
+ * A second drawing ink, for the figure that has two of something.
+ *
+ * The chart ramp is one blue in five lightnesses and the same five in both
+ * themes, which is right for a filled chart and wrong for a line drawing: the
+ * step that reads on a white card (`--chart-5`) vanishes on a dark one, and the
+ * step that glows on dark (`--chart-3`) is barely there on white. So a figure
+ * that needs two blues you can tell apart cannot pick a constant second one —
+ * whichever it picks is faint half the time.
+ *
+ * This is the far end of the ramp from `--chart-1`, chosen per surface. No new
+ * colour enters the system; the two are simply always distinguishable and
+ * always legible, which is what a legend with two entries in it promises.
+ */
+:root {
+  --chart-contrast: var(--chart-5);
+}
+
+.dark {
+  --chart-contrast: var(--chart-3);
+}
+
+/*
+ * Inks for how hot a thing is.
+ *
+ * The chart ramp is one blue, which is the right answer for two series and the
+ * wrong one for two temperatures: a hot side and a cold side drawn in two steps
+ * of the same blue asks the learner to hold "the darker one is the hot one" in
+ * their head, when every reader already knows which of red and blue is hot. A
+ * figure about heat should not need its legend consulted.
+ *
+ * Per theme, like the materials below and for the same reason: the light pair is
+ * darkened to carry on a white card, the dark pair brightened to glow on a dark
+ * one, and both keep their hue so hot stays hot on either surface.
+ */
+:root {
+  --thermal-hot: #d9481c;
+  --thermal-cold: #0f93b8;
+}
+
+.dark {
+  --thermal-hot: #ff7a45;
+  --thermal-cold: #4cc9ec;
+}
+
+@theme inline {
+  --color-chart-contrast: var(--chart-contrast);
+  --color-thermal-hot: var(--thermal-hot);
+  --color-thermal-cold: var(--thermal-cold);
+}
+
+/*
+ * Inks for what a thing is made of.
+ *
+ * A floor drawn in the same grey whatever it is made of asks the learner to
+ * hold "this run is on ice" in their head while they watch it, and the panel is
+ * then the only thing that knows. Ice reading as ice costs nothing and means
+ * the figure and the control that set it are saying the same word.
+ *
+ * Set per theme rather than once, unlike the chart ramp: a material's whole
+ * point is being light or dark — rubber is the dark one — and a constant dark
+ * grey disappears into a dark card. Each pair keeps the hue and swaps only how
+ * much light it carries, so rubber stays the sombre one on both surfaces
+ * without ever being the invisible one.
+ */
+:root {
+  --material-ice: #5fb8dd;
+  --material-wood: #a9722f;
+  --material-rubber: #4a4a52;
+}
+
+.dark {
+  --material-ice: #7fd0f2;
+  --material-wood: #c9924b;
+  --material-rubber: #9a9aa6;
+}
 
 /*
  * An artifact is framed inside a panel that already paints a surface, and that

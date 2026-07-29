@@ -34,8 +34,8 @@ export class EchoDriver implements TurnDriver {
     return this.#running.has(threadId)
   }
 
-  async begin(threadId: string): Promise<void> {
-    await this.#run(threadId, OPENING)
+  async begin(threadId: string, intro: string): Promise<void> {
+    await this.#run(threadId, OPENING, intro)
   }
 
   async send(

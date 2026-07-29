@@ -1,5 +1,11 @@
 import { Type, type Static } from "typebox"
-import { CheckVerdict, MessageKind } from "./entities.ts"
+import {
+  CheckVerdict,
+  MessageKind,
+  PassportSection,
+  TOPIC_CATEGORIES,
+  TopicCategory,
+} from "./entities.ts"
 
 /**
  * Parameter schemas for the custom tools exposed to Pi.
@@ -41,6 +47,36 @@ export const AdvanceParams = Type.Object({
   ),
 })
 export type AdvanceParams = Static<typeof AdvanceParams>
+
+export const NameTopicParams = Type.Object({
+  title: Type.String({
+    description:
+      "Two or three words naming the subject, as the learner would say it — " +
+      "'Orbital mechanics', not 'I want to understand how satellites stay " +
+      "up'. This is the line they pick this course out by in a list of six, " +
+      "so it is a name rather than a sentence, and it is theirs rather than " +
+      "a syllabus heading.",
+  }),
+  description: Type.String({
+    description:
+      "One line under that name, at most about twelve words, saying what " +
+      "this course is for — 'Why satellites stay up, without the maths " +
+      "first'. It is read next to the name in a list and at the head of the " +
+      "conversation, so write what makes this course theirs rather than what " +
+      "the subject is: the title has already said the subject.",
+  }),
+  category: Type.Unsafe<TopicCategory>({
+    ...TopicCategory,
+    description:
+      "The shelf this course belongs on, so it can be marked and grouped " +
+      "among the learner's others. One of: " +
+      TOPIC_CATEGORIES.map(({ id, covers }) => `${id} (${covers})`).join("; ") +
+      ". File it by what the course is about rather than by the department " +
+      "that would teach it — a course on the maths of orbits is science if " +
+      "orbits are the point of it. 'other' only when nothing above is close.",
+  }),
+})
+export type NameTopicParams = Static<typeof NameTopicParams>
 
 export const RegisterArtifactParams = Type.Object({
   slug: Type.String({
@@ -86,6 +122,31 @@ export const ShowArtifactParams = Type.Object({
 })
 export type ShowArtifactParams = Static<typeof ShowArtifactParams>
 
+export const CiteParams = Type.Object({
+  sources: Type.Array(
+    Type.Object({
+      url: Type.String({
+        description:
+          "The page's url, exactly as it appeared in the search or fetch " +
+          "result you took it from. A url this turn did not actually " +
+          "retrieve is refused.",
+      }),
+      title: Type.String({
+        description:
+          "The page's title, as the result gave it. Shown when the learner " +
+          "hovers the pill.",
+      }),
+    }),
+    {
+      minItems: 1,
+      description:
+        "The pages this turn actually taught from — the ones a learner " +
+        "checking your claim would need. Not every page you opened.",
+    }
+  ),
+})
+export type CiteParams = Static<typeof CiteParams>
+
 export const RecordCheckParams = Type.Object({
   checkRef: Type.String({
     description:
@@ -130,6 +191,25 @@ export const ClearWatchItemParams = Type.Object({
   }),
 })
 export type ClearWatchItemParams = Static<typeof ClearWatchItemParams>
+
+export const UpdatePassportParams = Type.Object({
+  section: Type.Unsafe<Static<typeof PassportSection>>({
+    ...PassportSection,
+    description:
+      "'learning' — how they want to be taught. 'skills' — what they can " +
+      "already do, with the date it was confirmed. 'slips' — mistakes that " +
+      "keep coming back.",
+  }),
+  markdown: Type.String({
+    description:
+      "The section's new body in full: the lines you are keeping, with your " +
+      "change made. The current Passport is in your briefing, so edit it the " +
+      "way a person would — this replaces the section rather than appending " +
+      "to it, which is also how you promote a provisional line, correct one, " +
+      "or drop one that stopped being true. Bullets, one claim each.",
+  }),
+})
+export type UpdatePassportParams = Static<typeof UpdatePassportParams>
 
 export const SearchHistoryParams = Type.Object({
   query: Type.String({
@@ -231,11 +311,14 @@ export type FinishLessonParams = Static<typeof FinishLessonParams>
 
 export const TOOL_NAMES = {
   advance: "advance",
+  nameTopic: "name_topic",
   registerArtifact: "register_artifact",
   showArtifact: "show_artifact",
+  cite: "cite",
   recordCheck: "record_check",
   flagWatchItem: "flag_watch_item",
   clearWatchItem: "clear_watch_item",
+  updatePassport: "update_passport",
   searchHistory: "search_history",
   setRoadmap: "set_roadmap",
   createLessonPlan: "create_lesson_plan",

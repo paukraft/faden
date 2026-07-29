@@ -6,10 +6,16 @@ import { newId } from "../ids.ts"
 import { recordArtifactVersion } from "../store/artifacts.ts"
 import { createLessonPlan, setLessonStatus } from "../store/lessons.ts"
 import { createMessage, tagMessage } from "../store/messages.ts"
+import { citeSources, normalizeUrl } from "../store/sources.ts"
 import { createThread, setPointer } from "../store/threads.ts"
-import { createWorkspace, setRoadmap } from "../store/workspaces.ts"
+import {
+  createWorkspace,
+  setRoadmap,
+  setWorkspaceName,
+} from "../store/workspaces.ts"
 import type { ThreadHub } from "../threads/hub.ts"
 import { writeLearningRecord } from "../workspace/files.ts"
+import { readPassport, writePassport } from "../workspace/passport.ts"
 
 /**
  * The worked example: a physics course already four points into its second
@@ -27,6 +33,9 @@ import { writeLearningRecord } from "../workspace/files.ts"
  */
 
 const DIR_NAME = "example-physics"
+
+/** What the tutor wrote under the name, in the turn it named the topic. */
+const DESCRIPTION = "The deep stuff, intuition first — no pop-sci hand-waving."
 
 const GOAL =
   "Intuition first, then the deep stuff — relativity and quantum without " +
@@ -60,6 +69,34 @@ basic algebra. I want to understand things, not pass an exam.
 ## Status
 
 Lesson 2 in progress, at "F = m·a".
+`
+
+const PASSPORT = `# Knowledge Passport
+
+_What stays true about this learner whatever they are studying. Evidence for any
+of it lives in the topic it came from; only conclusions that would change how a
+tutor of a different subject teaches belong here._
+
+## How they learn
+
+- One point, then a pause. Asked for it twice before it stuck, so it is not a
+  preference to be traded against covering more. — physics 2026-07-03
+- Tests a new idea by inventing a thought experiment and running it. Give these
+  room; they are how the model gets checked. — physics 2026-07-03
+- Proofs and derivations on demand only — curiosity about the subject carries
+  this learner, not elegance. — physics 2026-07-06 (provisional, seen in one
+  subject)
+
+## What they can already do
+
+- Rearranging formulae, once the two rules were named. — 2026-07-03
+- Estimation, and a good instinct for whether an effect is big enough to matter.
+  — 2026-07-03
+
+## Watch out for
+
+- Reads a unit as a label rather than as a quantity. Correct in passing, without
+  ceremony. — first seen in physics
 `
 
 const NOTES = `# Notes
@@ -249,6 +286,8 @@ interface SeedMessage {
   label?: string
   /** Slug of an artifact this turn published. */
   artifact?: string
+  /** Pages this turn cited, drawn as pills under it. */
+  sources?: { url: string; title: string }[]
 }
 
 /**
@@ -363,6 +402,19 @@ A 1 kg rock is 1 kg on Earth, on the moon, and drifting in deep space. Its *weig
     kind: "tangent",
     label: "Does a scale lie on the moon?",
     artifact: "mass-vs-weight",
+    // The one number here the tutor could not have known: what the moon
+    // actually pulls with. Cited, so the learner can see which part of the
+    // answer came from outside the course.
+    sources: [
+      {
+        url: "https://nssdc.gsfc.nasa.gov/planetary/factsheet/moonfact.html",
+        title: "Moon Fact Sheet — NASA NSSDCA",
+      },
+      {
+        url: "https://science.nasa.gov/moon/facts/",
+        title: "Moon Facts — NASA Science",
+      },
+    ],
     content: `Two halves — one right, one worth separating carefully.
 
 **Right:** on the moon your bathroom scale shows less. That's real, not a glitch.
@@ -463,8 +515,14 @@ export interface SeedOptions {
   hub: ThreadHub
   /** Where topic directories live — normally `<dataDir>/workspaces`. */
   workspacesDir: string
-  /** `apps/artifacts/src/artifacts`, which must already hold the components. */
-  artifactsSrcDir: string
+  /**
+   * `apps/artifacts/src/base`, which ships the components this seeds rows for.
+   *
+   * The base tree rather than the instance one: the example course has to come
+   * out identical in a checkout that has taught nothing, so its figures are
+   * part of Faden and are in version control with it.
+   */
+  artifactsBaseDir: string
   /** Origin of the artifacts app, for the published URLs. */
   artifactBaseUrl: string
   /** Written into the workspace files. Absent in tests that only want rows. */
@@ -475,7 +533,7 @@ export function seedExampleTopic(options: SeedOptions): {
   threadId: string
   dir: string
 } {
-  const { db, hub, workspacesDir, artifactsSrcDir } = options
+  const { db, hub, workspacesDir, artifactsBaseDir } = options
   const dir = resolve(workspacesDir, DIR_NAME)
 
   // Re-runnable: the whole point of a fixture is that it comes back the same.
@@ -483,6 +541,13 @@ export function seedExampleTopic(options: SeedOptions): {
   db.prepare(`DELETE FROM workspace WHERE dir = ?`).run(dir)
 
   const workspace = createWorkspace(db, { dir, title: "Physics (example)" })
+  // A course four points in has been named, and naming it is what writes the
+  // line under the name and files it under a subject.
+  setWorkspaceName(db, workspace.id, {
+    title: workspace.title,
+    description: DESCRIPTION,
+    category: "science",
+  })
   const thread = createThread(db, {
     workspaceId: workspace.id,
     title: "Physics (example)",
@@ -490,6 +555,7 @@ export function seedExampleTopic(options: SeedOptions): {
 
   if (options.writeFiles !== false) {
     writeWorkspaceFiles(dir)
+    seedPassport(workspacesDir)
   }
 
   setRoadmap(
@@ -521,7 +587,7 @@ export function seedExampleTopic(options: SeedOptions): {
   }
 
   replayTranscript(db, hub, thread.id, lessonIds, {
-    artifactsSrcDir,
+    artifactsBaseDir,
     artifactBaseUrl: options.artifactBaseUrl,
   })
 
@@ -541,6 +607,19 @@ function writeWorkspaceFiles(dir: string): void {
 }
 
 /**
+ * The Knowledge Passport the example course would have written.
+ *
+ * The only thing this seed touches outside its own directory, and the one thing
+ * it will not overwrite: the Passport belongs to whoever installed Faden, not to
+ * the worked example, and re-seeding a demo is no reason to lose what a real
+ * course established about a real person.
+ */
+function seedPassport(workspacesDir: string): void {
+  if (readPassport(workspacesDir)) return
+  writePassport(workspacesDir, PASSPORT)
+}
+
+/**
  * Writes the conversation as it would have been recorded live.
  *
  * Events are emitted as well as rows, so a client replaying from seq 0 gets
@@ -552,7 +631,7 @@ function replayTranscript(
   hub: ThreadHub,
   threadId: string,
   lessonIds: Map<string, string>,
-  artifacts: { artifactsSrcDir: string; artifactBaseUrl: string }
+  artifacts: { artifactsBaseDir: string; artifactBaseUrl: string }
 ): void {
   let turnId = ""
 
@@ -607,6 +686,23 @@ function replayTranscript(
       thinking: null,
     })
 
+    if (seed.sources) {
+      const cited = citeSources(db, {
+        threadId,
+        turnId,
+        entries: seed.sources.map((source) => {
+          const parsed = normalizeUrl(source.url)
+          if (!parsed) throw new Error(`Unusable seed source: ${source.url}`)
+          return { url: parsed.url, title: source.title, host: parsed.host }
+        }),
+      })
+      hub.emit(threadId, {
+        type: "source.cited",
+        turnId,
+        sources: cited.map(({ url, title, host }) => ({ url, title, host })),
+      })
+    }
+
     if (seed.artifact) {
       publishArtifact(db, hub, {
         threadId,
@@ -631,18 +727,19 @@ function publishArtifact(
     turnId: string
     messageId: string
     slug: string
-    artifactsSrcDir: string
+    artifactsBaseDir: string
     artifactBaseUrl: string
   }
 ): void {
   const meta = ARTIFACTS[input.slug]!
   const { artifact, version } = recordArtifactVersion(
     db,
-    input.artifactsSrcDir,
+    input.artifactsBaseDir,
     {
       threadId: input.threadId,
-      // The components live under `physics/`, written for this very course.
-      topic: "physics",
+      // `example` is the base tree's namespace, and no learner's topic is
+      // given it — see `artifactNamespace`.
+      topic: "example",
       slug: input.slug,
       version: 1,
       title: meta.title,

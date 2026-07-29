@@ -6,6 +6,7 @@ import {
   MessageRole,
   MessageStatus,
   RoadmapEntry,
+  TopicCategory,
 } from "./entities.ts"
 
 /**
@@ -102,6 +103,22 @@ export const LessonStartedEvent = ev("lesson.started", {
   pointCount: Type.Integer(),
 })
 
+/**
+ * The tutor named the topic.
+ *
+ * A topic starts under whatever sentence the learner typed to begin it, which
+ * is a description rather than a name. This is the name replacing it, live —
+ * the sidebar row and the conversation's own heading are both showing the
+ * placeholder when it arrives.
+ */
+export const TopicNamedEvent = ev("topic.named", {
+  title: Type.String(),
+  /** The line under it, which arrives in the same breath. */
+  description: Type.String(),
+  /** And the shelf, which is the mark that appears beside the new name. */
+  category: TopicCategory,
+})
+
 /** The course's visible horizon changed — titles only, no points. */
 export const RoadmapSetEvent = ev("roadmap.set", {
   entries: Type.Array(RoadmapEntry),
@@ -150,6 +167,18 @@ export const ArtifactShownEvent = ev("artifact.shown", {
   path: Type.String(),
   turnId: Type.Union([Type.String(), Type.Null()]),
   url: Type.String(),
+})
+
+/** A turn named the pages it taught from. */
+export const SourceCitedEvent = ev("source.cited", {
+  turnId: Type.String(),
+  sources: Type.Array(
+    Type.Object({
+      url: Type.String(),
+      title: Type.String(),
+      host: Type.String(),
+    })
+  ),
 })
 
 export const CheckRecordedEvent = ev("check.recorded", {
@@ -203,6 +232,10 @@ export const SessionRolledEvent = ev("session.rolled", {
     Type.Literal("budget"),
     Type.Literal("compaction-signal"),
     Type.Literal("rewind"),
+    // Something the whole install reads changed — a name, the tutor's voice.
+    // The prompt is only built at session start, so a course already running
+    // would otherwise keep the old one for another forty turns.
+    Type.Literal("settings"),
     Type.Literal("manual"),
   ]),
 })
@@ -238,12 +271,14 @@ export const ThreadEvent = Type.Union([
   ToolUpdateEvent,
   ToolEndEvent,
   PointerMovedEvent,
+  TopicNamedEvent,
   RoadmapSetEvent,
   LessonStartedEvent,
   LessonFinishedEvent,
   ArtifactCreatedEvent,
   ArtifactVersionEvent,
   ArtifactShownEvent,
+  SourceCitedEvent,
   CheckRecordedEvent,
   WatchFlaggedEvent,
   TurnStartEvent,

@@ -247,4 +247,61 @@ export const migrations: { name: string; sql: string }[] = [
       );
     `,
   },
+  {
+    name: "008-sources",
+    sql: /* sql */ `
+      -- Pages a turn taught from, shown as pills under its prose. Bound to the
+      -- turn rather than the message for the same reason an artifact is: the
+      -- tool runs in a tool-call message nobody sees.
+      --
+      -- The url is the identity, so citing the same page twice in one turn is
+      -- one pill rather than two.
+      CREATE TABLE source (
+        thread_id  TEXT NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+        turn_id    TEXT NOT NULL,
+        url        TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        host       TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (turn_id, url)
+      );
+      CREATE INDEX source_thread ON source(thread_id);
+    `,
+  },
+  {
+    name: "009-topic-description",
+    sql: /* sql */ `
+      -- The line under a topic's name, in the list and at the head of the
+      -- conversation. Written with the title by name_topic and empty until
+      -- then, which is the same thing the title being a stand-in says.
+      ALTER TABLE workspace ADD COLUMN description TEXT NOT NULL DEFAULT '';
+    `,
+  },
+  {
+    name: "010-topic-category",
+    sql: /* sql */ `
+      -- The shelf a topic sits on, so a list of courses can be marked and
+      -- grouped by subject. Written by name_topic alongside the title, so ''
+      -- is unfiled — the same thing the empty description says.
+      --
+      -- Text rather than a lookup table: the set is a closed one in the
+      -- contracts, and a table of twelve rows nothing references by id would
+      -- be a join to fetch a word we already have.
+      ALTER TABLE workspace ADD COLUMN category TEXT NOT NULL DEFAULT '';
+    `,
+  },
+  {
+    name: "011-topic-archived",
+    sql: /* sql */ `
+      -- Put away by the learner: out of the lists that are about what they are
+      -- working on, still whole everywhere else. Nullable timestamp rather than
+      -- a flag — a shelf of filed courses has to be ordered by something, and
+      -- when it was filed is the only date that means anything there.
+      --
+      -- On the workspace rather than the thread: a topic is a workspace and its
+      -- one forever-thread, and it is the subject that gets put away, not the
+      -- conversation about it.
+      ALTER TABLE workspace ADD COLUMN archived_at TEXT;
+    `,
+  },
 ]

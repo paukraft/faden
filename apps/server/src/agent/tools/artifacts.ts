@@ -1,4 +1,5 @@
-import { basename } from "node:path"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import {
   RegisterArtifactParams,
   ShowArtifactParams,
@@ -10,6 +11,7 @@ import {
 } from "@earendil-works/pi-coding-agent"
 import type { Db } from "../../db/index.ts"
 import {
+  artifactNamespace,
   getArtifactBySlug,
   listArtifactVersions,
   normalizeSlug,
@@ -23,13 +25,16 @@ import { getThread } from "../../store/threads.ts"
 import { getWorkspace } from "../../store/workspaces.ts"
 import type { ThreadHub } from "../../threads/hub.ts"
 import type { ToolContext } from "../piDriver.ts"
-import { surveyArtifacts } from "../artifactSurvey.ts"
+import { SHARED_DIR, surveyArtifacts } from "../artifactSurvey.ts"
+import { checkArtifactSource } from "../artifactLint.ts"
 
 export interface ArtifactToolDeps {
   db: Db
   hub: ThreadHub
-  /** `apps/artifacts/src/artifacts` — where artifact sources live. */
+  /** `apps/artifacts/src/instance` — where this installation's artifacts go. */
   artifactsSrcDir: string
+  /** `apps/artifacts/src/base` — the reference set, read but never written. */
+  artifactsBaseDir: string
   /** Base URL of the artifacts app, e.g. `http://localhost:4819`. */
   artifactBaseUrl: string
 }
@@ -38,6 +43,18 @@ const ok = (text: string) => ({
   content: [{ type: "text" as const, text }],
   details: {},
 })
+
+/**
+ * Empty for a file that is not there — `recordArtifactVersion` says that
+ * better, and says it about the path the agent was handed.
+ */
+const read = (file: string): string => {
+  try {
+    return readFileSync(file, "utf8")
+  } catch {
+    return ""
+  }
+}
 
 /**
  * Artifact registration.
@@ -52,7 +69,7 @@ export function artifactTools(
   deps: ArtifactToolDeps,
   context: ToolContext
 ): ToolDefinition[] {
-  const { db, hub, artifactsSrcDir, artifactBaseUrl } = deps
+  const { db, hub, artifactsSrcDir, artifactsBaseDir, artifactBaseUrl } = deps
   const { threadId, getTurn, getTurnId } = context
 
   // Note on paths throughout: the agent's working directory is the learner's
@@ -61,13 +78,18 @@ export function artifactTools(
   // absolute, or it spends the turn hunting the filesystem for a kit it was
   // told about relatively.
 
-  /** Artifacts are namespaced by topic, taken from the workspace directory. */
+  /** Artifacts are namespaced by topic — see `artifactNamespace`. */
   const topicOf = () => {
     const thread = getThread(db, threadId)
     if (!thread) throw new Error(`Unknown thread: ${threadId}`)
     const workspace = getWorkspace(db, thread.workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${thread.workspaceId}`)
-    return normalizeSlug(basename(workspace.dir))
+    // Read from the base tree rather than named here: what Faden ships is a
+    // directory listing, and a constant would drift from it.
+    const reserved = surveyArtifacts(artifactsSrcDir, artifactsBaseDir).examples
+    return artifactNamespace(db, workspace, [
+      ...new Set(reserved.map((example) => example.topic)),
+    ])
   }
 
   const register = defineTool({
@@ -80,6 +102,9 @@ export function artifactTools(
       "shared kit is, and which versions already exist. Write the component, " +
       "typecheck it, then call this — a broken artifact renders as an error " +
       "overlay.\n\n" +
+      "Deliver the point in prose before you start writing code. Building " +
+      "takes minutes; the learner reads through them, and the figure appears " +
+      "in the panel when it is ready.\n\n" +
       "Reach for an artifact when a concept is genuinely easier to grasp by " +
       "manipulating it than by reading about it. Prose is still the default.",
     promptSnippet:
@@ -88,6 +113,23 @@ export function artifactTools(
     execute: async (_id, params) => {
       const topic = topicOf()
       const slug = normalizeSlug(params.slug)
+
+      // Before it is a version anyone can read: the rules in the guide that a
+      // reader can settle from the source. Refusing here is the whole point —
+      // an agent told to run a check is an agent that can skip one, and a
+      // published artifact is already in front of the learner.
+      const file = versionFile(artifactsSrcDir, topic, slug, params.version)
+      const problems = await checkArtifactSource(file, read(file))
+      if (problems.length > 0) {
+        throw new Error(
+          `Not published. ${file} breaks ${problems.length === 1 ? "a rule" : "rules"} ` +
+            `the guide states:\n` +
+            problems
+              .map((problem) => `  line ${problem.line}: ${problem.message}`)
+              .join("\n") +
+            `\nFix the file, then call register_artifact again.`
+        )
+      }
 
       const { artifact, version, created } = recordArtifactVersion(
         db,
@@ -135,7 +177,8 @@ export function artifactTools(
 
       return ok(
         `Published "${artifact.slug}" v${version.version} → ${url}\n` +
-          `Mention it in your reply; the panel does not open by itself.`
+          `It is in the panel beside this turn. If the prose you already ` +
+          `wrote points at it, you are done — say nothing further.`
       )
     },
   })
@@ -224,7 +267,7 @@ export function artifactTools(
       const topic = topicOf()
       const slug = normalizeSlug(params.slug)
       const next = versionFile(artifactsSrcDir, topic, slug, params.version)
-      const survey = surveyArtifacts(artifactsSrcDir)
+      const survey = surveyArtifacts(artifactsSrcDir, artifactsBaseDir)
 
       const existing = getArtifactBySlug(db, threadId, slug)
       const published = existing
@@ -254,6 +297,19 @@ export function artifactTools(
             (artifact.note ? ` — ${artifact.note}` : "")
         )
 
+      const examples = survey.examples.map(
+        (artifact) =>
+          `  ${artifact.slug}/v${artifact.latestVersion}.tsx` +
+          (artifact.note ? ` — ${artifact.note}` : "")
+      )
+
+      const describe = (module: { name: string; note: string | null }) =>
+        `  ${module.name}${module.note ? ` — ${module.note}` : ""}`
+
+      const topicSharedDir = resolve(artifactsSrcDir, topic, SHARED_DIR)
+      const topicShared = (survey.topicShared[topic] ?? []).map(describe)
+      const shared = survey.shared.map(describe)
+
       return ok(
         [
           `Write version ${params.version} of "${slug}" to:`,
@@ -265,15 +321,54 @@ export function artifactTools(
           `\nRead ${survey.agentsFile} before your first artifact.`,
 
           neighbours.length > 0 &&
-            `\nArtifacts already built, under ${artifactsSrcDir} — read one ` +
+            `\nArtifacts you have built, under ${artifactsSrcDir} — read one ` +
               `close to yours and follow it rather than inventing a second ` +
               `house style:\n${neighbours.join("\n")}`,
 
-          survey.kit.length > 0 &&
-            `\nShared kit (${survey.kitDir}), import from "@kit":\n  ` +
-              survey.kit.join(", ") +
-              `\nWhen a second artifact needs the same thing, move it here ` +
-              `and import it from both.`,
+          examples.length > 0 &&
+            `\nThe reference set Faden ships, under ${artifactsBaseDir}/example ` +
+              `— read these, and never write into that tree:\n` +
+              examples.join("\n"),
+
+          topicShared.length > 0 &&
+            `\nYour components for this topic (${topicSharedDir}), import ` +
+              `relatively as "../_shared/<name>":\n${topicShared.join("\n")}`,
+
+          shared.length > 0 &&
+            `\nYour components across topics (${survey.sharedDir}), import as ` +
+              `"@shared/<name>":\n${shared.join("\n")}`,
+
+          `\nAn artifact is a React page. Anything a React page can be, it can ` +
+            `be — a table you can sort, a passage that highlights its own ` +
+            `clauses, a stepped proof, a map, cards you can line up. Elements ` +
+            `and the design system are the default; SVG for a diagram whose ` +
+            `parts are countable; the kit's canvas only when you need motion ` +
+            `or more things at once than the DOM should hold. Take what you ` +
+            `need from the kit and leave the rest — nothing in it has to ` +
+            `appear in your file.`,
+
+          Object.keys(survey.kit).length > 0 &&
+            `\nShared kit (${survey.kitDir}), import from "@kit" — grouped by ` +
+              `module, because the grouping is the advice:\n` +
+              Object.entries(survey.kit)
+                .map(([module, names]) => `  ${module}: ${names.join(", ")}`)
+                .join("\n") +
+              `\nMuch of this is for figures drawn on a canvas, and most ` +
+              `artifacts are not. \`Figure\`, \`Controls\` and \`formatNumber\` ` +
+              `are the ones that earn their place in almost any artifact; ` +
+              `\`sprites\` is a cast for scenes and most subjects have no ` +
+              `scene in them.` +
+              `\nThe kit is Faden's own and read-only to you: never edit a ` +
+              `file in it, and never add one.`,
+
+          `\nWhen a second artifact needs something the first one built, ` +
+            `extract it rather than copying it — that is how a course comes ` +
+            `to look like one course. Write it to ` +
+            `${topicSharedDir}/<name>.tsx while it is about this subject, and ` +
+            `move it to ${survey.sharedDir}/<name>.tsx once a second topic ` +
+            `wants it too. Both are yours to create; neither is a route, so ` +
+            `nothing there needs a version. Give each a one-line doc comment: ` +
+            `it is what you will be shown about it next time.`,
 
           survey.components.length > 0 &&
             `\nDesign system, import from "@workspace/ui/components/<name>":\n  ` +
@@ -289,7 +384,10 @@ export function artifactTools(
               `logo (\`import { SiNasa } from "react-icons/si"\`).`,
 
           `\nTypecheck with \`cd ${survey.appDir} && bun run typecheck\`, then ` +
-            `call register_artifact with the same slug and version.`,
+            `call register_artifact with the same slug and version. ` +
+            `Registration re-reads the file for the guide's mechanical rules — ` +
+            `a control opening on its own minimum or maximum, for one — and ` +
+            `refuses the version rather than publishing it.`,
         ]
           .filter((line): line is string => typeof line === "string")
           .join("\n")

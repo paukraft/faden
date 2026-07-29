@@ -24,7 +24,12 @@ type Unsent = ClientCommand extends infer C
   : never
 
 export interface ThreadSocketHandlers {
-  onEvent: (frame: EventFrame) => void
+  /**
+   * `replay` marks the backlog a subscription opens with — events that already
+   * happened, being caught up on. The projection folds them exactly like live
+   * ones; anything that animates or announces must not.
+   */
+  onEvent: (frame: EventFrame, replay: boolean) => void
   onState: (state: ConnectionState) => void
   /** Whether a turn is running, as of the moment the subscription went live. */
   onBusy: (busy: boolean) => void
@@ -47,6 +52,8 @@ export class ThreadSocket {
   #closed = false
   #commandCounter = 0
   #lastSeq: number
+  /** Until `subscribed` lands, everything arriving is backlog. */
+  #catchingUp = true
 
   readonly #threadId: string
   readonly #handlers: ThreadSocketHandlers
@@ -139,6 +146,9 @@ export class ThreadSocket {
   #connect(): void {
     if (this.#closed) return
     this.#handlers.onState("connecting")
+    // A reconnect replays the gap, and a gap that spans a whole turn is a
+    // backlog again however brief the drop was.
+    this.#catchingUp = true
 
     const socket = new WebSocket(socketUrl())
     this.#socket = socket
@@ -150,11 +160,12 @@ export class ThreadSocket {
 
       if (frame.type === "event") {
         this.#lastSeq = Math.max(this.#lastSeq, frame.seq)
-        this.#handlers.onEvent(frame)
+        this.#handlers.onEvent(frame, this.#catchingUp)
         return
       }
       if (frame.type === "subscribed") {
         this.#attempt = 0
+        this.#catchingUp = false
         // After the backlog, so it wins over any replayed turn.start.
         this.#handlers.onBusy(frame.busy)
         this.#handlers.onState("live")

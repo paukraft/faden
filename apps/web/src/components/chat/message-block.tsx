@@ -1,33 +1,17 @@
-import { ArrowClockwiseIcon } from "@phosphor-icons/react"
+import { ArrowClockwiseIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import type { ReactNode } from "react"
 
 import { MessageAttachments } from "@/components/chat/attachments"
+import { MessageSources } from "@/components/chat/sources"
 import { steppedBack } from "@/components/chat/focus"
 import { MessageMeta } from "@/components/chat/message-meta"
 import { WorkingOrb } from "@/components/chat/working-orb"
-import type {
-  Lesson,
-  Message,
-  MessageBlock as MessageBlockType,
-} from "@/lib/learning"
+import type { ActivityNote } from "@/hooks/use-activity"
+import type { Message, MessageBlock as MessageBlockType } from "@/lib/learning"
 import { messageAnchorId } from "@/lib/learning"
 import { Button } from "@workspace/ui/components/button"
 import { Markdown } from "@workspace/ui/components/markdown"
 import { cn } from "@workspace/ui/lib/utils"
-
-function PointLabel({ lesson, pointId }: { lesson: Lesson; pointId: string }) {
-  const index = lesson.points.findIndex((point) => point.id === pointId)
-  if (index === -1) return null
-  const point = lesson.points[index]
-
-  return (
-    <div className="mb-2.5 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-      <span className="size-1.5 rounded-full bg-muted-foreground/60" />
-      <span className="tracking-wide uppercase">Point {index + 1}</span>
-      <span className="text-muted-foreground/60">{point.title}</span>
-    </div>
-  )
-}
 
 /**
  * The surface a turn sits on. Nothing is drawn around a message — the band is
@@ -45,7 +29,12 @@ const band = (variant: "user" | "current" | "past") =>
         : "bg-background"
   )
 
-const COLUMN = "mx-auto w-full max-w-3xl px-6 py-6"
+/**
+ * The reading column. The gutter is the one measurement that cannot simply
+ * scale: on a phone every point it keeps is a point off the line length, and
+ * the lines are already short enough to fight the prose.
+ */
+const COLUMN = "mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-6"
 
 /**
  * The turn that is running, for as long as the thread says one is — the same
@@ -56,11 +45,11 @@ const COLUMN = "mx-auto w-full max-w-3xl px-6 py-6"
  * there is no message at all, for seconds at a time. Reading it off the thread
  * means the box holds open across those gaps and simply ends when the turn does.
  */
-export function PendingTurn() {
+export function PendingTurn({ activity }: { activity: ActivityNote[] }) {
   return (
     <div className={band("current")}>
       <div className={COLUMN}>
-        <WorkingOrb />
+        <WorkingOrb notes={activity} />
       </div>
     </div>
   )
@@ -89,14 +78,10 @@ export function StalledTurn({
       <div
         className={cn(COLUMN, "flex flex-wrap items-center gap-x-4 gap-y-3")}
       >
-        <p
-          className={cn(
-            "text-[0.9375rem] leading-7 text-pretty",
-            message ? "text-destructive/90" : "text-muted-foreground"
-          )}
-        >
-          {message ?? "No answer came back."}
-        </p>
+        <FailureLine
+          message={message ?? "No answer came back."}
+          muted={!message}
+        />
         <Button
           variant="outline"
           size="sm"
@@ -108,6 +93,49 @@ export function StalledTurn({
         </Button>
       </div>
     </div>
+  )
+}
+
+/**
+ * A turn that broke after it had already said something, in the place it broke.
+ *
+ * Usually a provider error — a model that refuses the request, a subscription
+ * that will not serve a third-party app — and the message is the only thing
+ * that says which. The answer above it is real and stays; this is the sentence
+ * that says it stops there. Same band and same line as the stalled turn,
+ * because a reader meets them the same way — the tutor's half of the exchange,
+ * gone wrong — and a bordered panel would be the only boxed thing in a stream
+ * that draws nothing around anything. Nothing is offered to press: what failed
+ * took an answer with it, and asking again is the question box, already below.
+ */
+export function TurnError({ message }: { message: string }) {
+  return (
+    <div className={band("current")}>
+      <div className={COLUMN}>
+        <FailureLine message={message} />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * What went wrong, in one line.
+ *
+ * The mark carries as much of it as the colour does — red alone is not a
+ * message to a reader who cannot see it as one, and these sit in a column of
+ * prose that is otherwise all the same weight.
+ */
+function FailureLine({ message, muted }: { message: string; muted?: boolean }) {
+  return (
+    <p
+      className={cn(
+        "flex items-start gap-2 text-[0.9375rem] leading-7 text-pretty",
+        muted ? "text-muted-foreground" : "text-destructive/90"
+      )}
+    >
+      <WarningCircleIcon className="mt-[0.4375rem] size-4 shrink-0" />
+      <span>{message}</span>
+    </p>
   )
 }
 
@@ -134,15 +162,11 @@ export interface EditControls {
 
 export function MessageBlock({
   block,
-  lesson,
-  pointIntros,
   isCurrent,
   isDimmed,
   edit,
 }: {
   block: MessageBlockType
-  lesson: Lesson | undefined
-  pointIntros: Set<string>
   /** Whether this is the assistant turn being read. */
   isCurrent: boolean
   isDimmed: boolean
@@ -165,10 +189,14 @@ export function MessageBlock({
       <div className={cn(COLUMN, steppedBack(isDimmed))}>
         {/* the editor is a working surface rather than a said thing, so it
             takes the column instead of sitting in the bubble's width */}
+        {/* A said thing keeps its edge off the column's, so it reads as one
+            side of an exchange — but only while there is width to give up.
+            Narrow, that inset is the difference between a sentence on two
+            lines and the same sentence on four. */}
         <div
           className={cn(
             "space-y-6",
-            isUser && !editing && "ml-auto w-fit max-w-[85%]"
+            isUser && !editing && "ml-auto w-fit max-w-[92%] sm:max-w-[85%]"
           )}
         >
           {block.messages.map((message) =>
@@ -178,9 +206,6 @@ export function MessageBlock({
               </div>
             ) : (
               <div key={message.id} id={messageAnchorId(message.id)}>
-                {lesson && message.pointId && pointIntros.has(message.id) ? (
-                  <PointLabel lesson={lesson} pointId={message.pointId} />
-                ) : null}
                 {/* above the words, in the order they were sent */}
                 <MessageAttachments attachments={message.attachments} />
                 {!message.content ? null : isUser ? (
@@ -208,6 +233,10 @@ export function MessageBlock({
                     {message.content}
                   </Markdown>
                 )}
+                {/* under the words, because they are where the words came from */}
+                {message.sources ? (
+                  <MessageSources sources={message.sources} />
+                ) : null}
               </div>
             )
           )}

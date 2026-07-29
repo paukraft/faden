@@ -8,7 +8,7 @@ import { loadConfig } from "../config.ts"
  * and socket surface a real client would.
  *
  *   node src/cli/index.ts topics
- *   node src/cli/index.ts new-topic <title>
+ *   node src/cli/index.ts new-topic <what you want to learn>
  *   node src/cli/index.ts watch <threadId> [afterSeq]
  *   node src/cli/index.ts say <threadId> <text...>
  *   node src/cli/index.ts next <threadId>
@@ -169,12 +169,12 @@ try {
     }
 
     case "new-topic": {
-      const title = args.join(" ")
-      if (!title) throw new Error("usage: new-topic <title>")
+      const intro = args.join(" ")
+      if (!intro) throw new Error("usage: new-topic <what you want to learn>")
       print(
         await api("/api/topics", {
           method: "POST",
-          body: JSON.stringify({ title }),
+          body: JSON.stringify({ intro }),
         })
       )
       break
@@ -328,7 +328,7 @@ try {
           "usage: node src/cli/index.ts <command>",
           "",
           "  topics                         list topics",
-          "  new-topic <title>              start one: dir, mission, thread",
+          "  new-topic <what to learn>      start one: dir, mission, thread",
           "  topic <threadId>               everything the UI loads",
           "  models                         what Pi has credentials for",
           "",

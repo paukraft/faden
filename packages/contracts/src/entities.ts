@@ -9,9 +9,9 @@ import { Type, type Static } from "typebox"
  * - `check`      a check-understanding question awaiting an answer
  * - `verdict`    scoring an answer (correct / partial / wrong + correction)
  * - `drill`      remedial generated problem in an escalation loop
- * - `diagnostic` calibration battery (topic start, or a new prerequisite)
+ * - `diagnostic` calibration, where the course genuinely forks on the answer
  * - `recap`      mini-rerun after a gap, or a lesson-opening recap hook
- * - `plan`       mission/roadmap proposal needing explicit agreement
+ * - `plan`       the mission and roadmap, stated — not a gate to be waved past
  */
 export const MessageKind = Type.Union([
   Type.Literal("point"),
@@ -79,12 +79,163 @@ export const REASONING_LEVELS: ReasoningLevel[] = [
   "max",
 ]
 
+/**
+ * How the tutor sounds.
+ *
+ * Three settings of one dial rather than a persona the learner writes: what the
+ * tutor does is doctrine and is not theirs to rewrite, but the manner it does it
+ * in is a matter of taste and always was. `standard` adds nothing at all — it is
+ * the doctrine's own voice, which is what everyone gets until they say
+ * otherwise.
+ */
+export const TutorCharacter = Type.Union([
+  Type.Literal("standard"),
+  Type.Literal("enthusiastic"),
+  Type.Literal("neutral"),
+])
+export type TutorCharacter = Static<typeof TutorCharacter>
+
+export const TUTOR_CHARACTERS: TutorCharacter[] = [
+  "standard",
+  "enthusiastic",
+  "neutral",
+]
+
 export const CheckVerdict = Type.Union([
   Type.Literal("correct"),
   Type.Literal("partial"),
   Type.Literal("wrong"),
 ])
 export type CheckVerdict = Static<typeof CheckVerdict>
+
+/**
+ * The three parts of the Knowledge Passport, kept apart because they age at
+ * different rates: how someone learns barely moves, what they can do rots, and
+ * what they get wrong eventually closes.
+ */
+export const PassportSection = Type.Union([
+  Type.Literal("learning"),
+  Type.Literal("skills"),
+  Type.Literal("slips"),
+])
+export type PassportSection = Static<typeof PassportSection>
+
+export const PASSPORT_SECTIONS: PassportSection[] = [
+  "learning",
+  "skills",
+  "slips",
+]
+
+/**
+ * The shelf a topic sits on — one of a closed set, so a list of courses can be
+ * marked, grouped and sorted by subject rather than by name alone.
+ *
+ * Closed rather than free text because the whole value of it is that two
+ * courses about the same kind of thing file together: a tutor left to invent
+ * the word would write "Physics" for one and "Natural sciences" for the next,
+ * and a shelf with one book on it is not a shelf. Coarse for the same reason —
+ * these are the dozen a general tutor's courses actually fall into, and a
+ * finer set would put every course in a category of its own.
+ */
+export const TopicCategory = Type.Union([
+  Type.Literal("science"),
+  Type.Literal("mathematics"),
+  Type.Literal("computing"),
+  Type.Literal("engineering"),
+  Type.Literal("humanities"),
+  Type.Literal("language"),
+  Type.Literal("arts"),
+  Type.Literal("society"),
+  Type.Literal("business"),
+  Type.Literal("health"),
+  Type.Literal("craft"),
+  Type.Literal("other"),
+])
+export type TopicCategory = Static<typeof TopicCategory>
+
+/**
+ * Each category, in the order they group in, with the line that says where its
+ * edges are.
+ *
+ * `covers` is read by two audiences and written for both: it is composed into
+ * `name_topic`'s prompt so the tutor files a course rather than guesses, and it
+ * is the only definition of what "Craft" means for anyone reading this later.
+ * The icon is the client's — an icon set is not a contract.
+ */
+export const TOPIC_CATEGORIES: {
+  id: TopicCategory
+  label: string
+  covers: string
+}[] = [
+  {
+    id: "science",
+    label: "Science",
+    covers: "physics, chemistry, biology, earth and space",
+  },
+  {
+    id: "mathematics",
+    label: "Mathematics",
+    covers: "arithmetic through analysis, statistics, logic",
+  },
+  {
+    id: "computing",
+    label: "Computing",
+    covers: "programming, computer science, AI, getting on with software",
+  },
+  {
+    id: "engineering",
+    label: "Engineering",
+    covers: "how built things work — electronics, machines, materials",
+  },
+  {
+    id: "humanities",
+    label: "Humanities",
+    covers: "history, philosophy, religion, reading literature",
+  },
+  {
+    id: "language",
+    label: "Language",
+    covers: "learning a language, and how language itself works",
+  },
+  {
+    id: "arts",
+    label: "Arts",
+    covers: "music, drawing, film, design, writing as a craft",
+  },
+  {
+    id: "society",
+    label: "Society",
+    covers: "economics, politics, law, psychology, how people organise",
+  },
+  {
+    id: "business",
+    label: "Business",
+    covers: "running one — money, marketing, management",
+  },
+  {
+    id: "health",
+    label: "Health",
+    covers: "medicine, the body, fitness, food and nutrition",
+  },
+  {
+    id: "craft",
+    label: "Craft",
+    covers: "hands-on skills — cooking, building, repair, gardening, sport",
+  },
+  { id: "other", label: "Other", covers: "nothing above is close" },
+]
+
+/**
+ * Whether a stored string is still one of the categories.
+ *
+ * The column is plain text and the set is ours to revise, so a row written by
+ * an older build — or by hand, the workspace being a directory people edit —
+ * can hold a word that has since gone. Unfiled is the honest reading of that:
+ * an icon for a category nobody can name is worse than no icon.
+ */
+export function isTopicCategory(value: string): value is TopicCategory {
+  return TOPIC_CATEGORIES.some((category) => category.id === value)
+}
 
 /**
  * One lesson the course intends to reach, before it has been written.
@@ -108,8 +259,26 @@ export const Workspace = Type.Object({
   id: Type.String(),
   dir: Type.String({ description: "Absolute path to the workspace directory" }),
   title: Type.String(),
+  /**
+   * One line under the name, wherever the topic is listed. Written with the
+   * title by `name_topic`, so it is empty for as long as the title is a
+   * stand-in.
+   */
+  description: Type.String(),
+  /** The shelf it sits on. Null until the tutor files it, same as the name. */
+  category: Type.Union([TopicCategory, Type.Null()]),
   /** Ordered; may be revised as the course goes. Empty until the tutor sets it. */
   roadmap: Type.Array(RoadmapEntry),
+  /**
+   * When the learner put the topic away, or null while it is out.
+   *
+   * A date rather than a flag because it is the one thing a list of filed
+   * courses can be ordered by, and because "archived, in March" is worth more
+   * than "archived" to someone deciding whether to take it out again. Nothing
+   * about it deletes anything: the directory, the conversation and the records
+   * are exactly as they were.
+   */
+  archivedAt: Type.Union([Type.String(), Type.Null()]),
   createdAt: Type.String(),
 })
 export type Workspace = Static<typeof Workspace>
@@ -261,6 +430,29 @@ export const ArtifactShowing = Type.Object({
   createdAt: Type.String(),
 })
 export type ArtifactShowing = Static<typeof ArtifactShowing>
+
+/**
+ * A page a turn cited, shown as a pill under the prose it backs.
+ *
+ * Bound to the turn rather than to a message for the same reason an artifact
+ * is: the tool runs in a tool-call message the learner never sees, while the
+ * citation belongs under the paragraph it supports.
+ *
+ * Only a page the turn actually fetched can become one of these — the server
+ * checks every url against what this turn's tools really returned, so a
+ * plausible-looking address the model wrote from memory is refused rather than
+ * rendered as evidence.
+ */
+export const Source = Type.Object({
+  turnId: Type.String(),
+  url: Type.String(),
+  /** The page's own title, for the tooltip. Falls back to the url. */
+  title: Type.String(),
+  /** Host without `www.`, lowercased — what the pill reads and the favicon key. */
+  host: Type.String(),
+  createdAt: Type.String(),
+})
+export type Source = Static<typeof Source>
 
 /** One item in a lesson's ordered point queue. */
 export const LessonPoint = Type.Object({

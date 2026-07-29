@@ -16,6 +16,7 @@
     "paths": {
       "@kit": ["./src/kit/index.ts"],
       "@kit/*": ["./src/kit/*"],
+      "@shared/*": ["./src/instance/_shared/*"],
       "@/*": ["./src/*"],
       "@workspace/ui/*": ["../../packages/ui/src/*"]
     }

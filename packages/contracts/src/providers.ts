@@ -3,7 +3,7 @@ import { Type, type Static } from "typebox"
 /**
  * Providers, and what this machine is signed in to.
  *
- * Nothing here is Hekastos's to store. Pi owns the credentials — its
+ * Nothing here is Faden's to store. Pi owns the credentials — its
  * `auth.json`, the environment, an AWS profile — so this is a view onto Pi's
  * own auth plus enough of its login protocol to run one from a browser instead
  * of from `pi` at a terminal. The model picker lists what these produce.

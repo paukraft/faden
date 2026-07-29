@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import type { ReasoningLevel } from "@workspace/contracts"
+import type { ReasoningLevel, TopicSummary } from "@workspace/contracts"
 
+import type { ActivityNote } from "@/hooks/use-activity"
+import { useActivity } from "@/hooks/use-activity"
 import type { Topic } from "@/lib/learning"
 import { fetchMessages, fetchTopic } from "@/lib/server"
 import type { ConnectionState, ModelChoice } from "@/lib/socket"
@@ -11,9 +13,17 @@ import { RELOAD_EVENTS, applyEvent, toTopic } from "@/lib/topic-store"
 
 export interface TopicHandle {
   topic: Topic | null
+  /**
+   * The same topic as the sidebar's list holds it. That list is fetched once
+   * and never again, so the row for the topic being read is only as current as
+   * the moment the app was opened — this is what it should be showing instead.
+   */
+  summary: TopicSummary | null
   /** What the last turn here ran on, so the picker resumes on it. */
   threadModel: { model: string | null; reasoning: ReasoningLevel | null } | null
   busy: boolean
+  /** What the running turn is doing right now, newest last. Empty when idle. */
+  activity: ActivityNote[]
   /** The tutor owes a reply that never arrived, and can be asked for it again. */
   stalled: boolean
   error: string | null
@@ -35,6 +45,14 @@ export interface TopicHandle {
   /** Re-run the turn that never answered. Nothing is re-sent. */
   resume: (model: ModelChoice) => void
   interrupt: () => void
+  /**
+   * Pulls the page before the oldest message loaded. Resolves to whether the
+   * conversation actually grew, so a caller reading backwards knows when it has
+   * reached the beginning.
+   */
+  loadOlder: () => Promise<boolean>
+  /** There is conversation before the oldest message loaded. */
+  hasOlder: boolean
 }
 
 /**
@@ -49,11 +67,18 @@ export function useTopic(threadId: string | null): TopicHandle {
   const [state, setState] = useState<TopicState | null>(null)
   const [connection, setConnection] = useState<ConnectionState>("connecting")
   const socketRef = useRef<ThreadSocket | null>(null)
+  const activity = useActivity()
+
+  // Read through a ref so the subscription is not torn down and re-opened every
+  // time a note appears or expires.
+  const activityRef = useRef(activity)
+  activityRef.current = activity
 
   useEffect(() => {
     if (!threadId) return
     let live = true
     setState(null)
+    activityRef.current.reset()
 
     // Reloads the structural half — lessons, roadmap, artifacts — leaving the
     // message list alone, because it is authoritative and still streaming.
@@ -72,6 +97,7 @@ export function useTopic(threadId: string | null): TopicHandle {
       setState({
         detail,
         messages: page.messages,
+        nextBefore: page.nextBefore,
         error: null,
         // Corrected a moment later by the `subscribed` frame, which is what
         // knows whether a turn is running — the tutor's opening turn on a brand
@@ -80,11 +106,17 @@ export function useTopic(threadId: string | null): TopicHandle {
       })
 
       socketRef.current = new ThreadSocket(threadId, page.lastSeq, {
-        onEvent: (frame) => {
+        onEvent: (frame, replay) => {
           setState((current) =>
             current ? applyEvent(current, frame.event) : current
           )
           if (RELOAD_EVENTS.has(frame.event.type)) void refresh()
+          if (replay) return
+          // The commentary belongs to the turn that is running: when one ends
+          // the orb goes with it, and whatever it was in the middle of saying
+          // should not be the first thing the next turn shows.
+          if (frame.event.type === "turn.end") activityRef.current.reset()
+          else activityRef.current.observe(frame.event)
         },
         onBusy: (busy) =>
           setState((current) => (current ? { ...current, busy } : current)),
@@ -145,6 +177,41 @@ export function useTopic(threadId: string | null): TopicHandle {
 
   const interrupt = useCallback(() => socketRef.current?.interrupt(), [])
 
+  // Read through a ref so paging backwards is not a reason to rebuild the
+  // callback the stream keeps a scroll listener wired to.
+  const stateRef = useRef(state)
+  stateRef.current = state
+
+  const loadOlder = useCallback(async () => {
+    const before = stateRef.current?.nextBefore
+    if (!threadId || before === null || before === undefined) return false
+
+    const page = await fetchMessages(threadId, before)
+
+    // The cursor moves from here and from opening a topic, and from nowhere
+    // else — so a page whose cursor and thread both still match is one nothing
+    // has overtaken. Deltas that landed while it was in flight are kept by
+    // folding it into whatever the state is by then rather than what it was.
+    const awaited = (current: TopicState | null) =>
+      !!current &&
+      current.detail.thread.id === threadId &&
+      current.nextBefore === before
+
+    if (!awaited(stateRef.current)) return false
+
+    setState((current) =>
+      awaited(current) && current
+        ? {
+            ...current,
+            messages: [...page.messages, ...current.messages],
+            nextBefore: page.nextBefore,
+          }
+        : current
+    )
+
+    return page.messages.length > 0
+  }, [threadId])
+
   const busy = state?.busy ?? false
 
   /**
@@ -169,8 +236,10 @@ export function useTopic(threadId: string | null): TopicHandle {
 
   return {
     topic,
+    summary: state?.detail.topic ?? null,
     threadModel,
     busy,
+    activity: activity.notes,
     stalled,
     error: state?.error ?? null,
     connection,
@@ -179,5 +248,7 @@ export function useTopic(threadId: string | null): TopicHandle {
     advance,
     resume,
     interrupt,
+    loadOlder,
+    hasOlder: state?.nextBefore !== null && state?.nextBefore !== undefined,
   }
 }

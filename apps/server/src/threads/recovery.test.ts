@@ -15,7 +15,7 @@ import {
 } from "./recovery.ts"
 import { AssistantTurn, appendUserMessage } from "./turn.ts"
 
-const tmp = mkdtempSync(join(tmpdir(), "hekastos-recovery-"))
+const tmp = mkdtempSync(join(tmpdir(), "faden-recovery-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 let counter = 0

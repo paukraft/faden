@@ -1,106 +1,66 @@
 import type { TopicSummary } from "@workspace/contracts"
-import { useEffect, useRef, useState } from "react"
+import { useEffect } from "react"
 
-import { createTopic } from "@/lib/server"
-import { Button } from "@workspace/ui/components/button"
-import { Input } from "@workspace/ui/components/input"
+import { StartTopic } from "@/components/chat/start-topic"
+import { useModels } from "@/lib/models"
 
 /**
- * Starting a topic asks for a subject and nothing else.
+ * Starting a topic from beside whatever page the app is on, which is where it
+ * is when the thought arrives.
  *
- * There is no form for goals, level or pace — the tutor's first job is to ask,
- * and a mission filled in from three text fields is exactly the generic
- * starting point this whole system exists to avoid. It writes a stub
- * MISSION.md, opens the conversation, and the tutor takes it from there.
+ * Only the chrome lives here — the box, the model it will run on and the
+ * request are `StartTopic`'s, and the same ones the home page puts on the page
+ * rather than over it. Mounted only while open, so a sentence abandoned last
+ * time is not waiting in it the next, and the catalogue is fetched when there
+ * is a picker to fill rather than on every page the `+` sits on.
  */
 export function NewTopicDialog({
-  open,
   onClose,
   onCreated,
 }: {
-  open: boolean
   onClose: () => void
   onCreated: (topic: TopicSummary) => void
 }) {
-  const [title, setTitle] = useState("")
-  const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const { catalogue } = useModels()
 
+  // The box closes itself on Escape, but only while the focus is still in it —
+  // this covers a click on the backdrop first.
   useEffect(() => {
-    if (!open) return
-    setTitle("")
-    setError(null)
-    inputRef.current?.focus()
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose()
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [open, onClose])
-
-  if (!open) return null
-
-  const submit = async () => {
-    const trimmed = title.trim()
-    if (!trimmed || pending) return
-
-    setPending(true)
-    setError(null)
-    try {
-      onCreated(await createTopic({ title: trimmed }))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create it")
-    } finally {
-      setPending(false)
-    }
-  }
+  }, [onClose])
 
   return (
+    // Centred where there is a window to be centred in. On a phone the keyboard
+    // takes the bottom half the moment this opens, so it sits at the bottom
+    // instead — where the box is already, and where it will still be once the
+    // keyboard is under it.
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-background/60 p-3 backdrop-blur-sm sm:items-center sm:p-6"
+      style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_24px_48px_-24px_rgba(0,0,0,0.35)]">
+      <div className="max-h-full w-full max-w-xl overflow-y-auto rounded-2xl border border-border bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_24px_48px_-24px_rgba(0,0,0,0.35)] sm:p-5">
         <h2 className="text-sm font-semibold">What do you want to learn?</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          A subject is enough — the tutor will ask why before it starts.
+          Say as much or as little as you like — why you want it, what you
+          already know, how far you want to go. The tutor asks for the rest.
         </p>
 
-        <Input
-          ref={inputRef}
-          value={title}
+        <StartTopic
+          catalogue={catalogue}
+          onCreated={onCreated}
+          onCancel={onClose}
           autoFocus
-          placeholder="Physics, Spanish, music theory…"
-          onChange={(event) => setTitle(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") void submit()
-          }}
-          className="mt-4"
+          // Sunk into the dialog rather than raised off it — the card is the
+          // surface here, the same way the editor sits inside the transcript.
+          className="mt-4 bg-background"
         />
-
-        {error ? (
-          <p className="mt-2 text-xs text-destructive">{error}</p>
-        ) : null}
-
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            disabled={!title.trim() || pending}
-            onClick={() => void submit()}
-          >
-            {pending ? "Starting…" : "Start"}
-          </Button>
-        </div>
       </div>
     </div>
   )

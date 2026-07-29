@@ -15,8 +15,19 @@ export interface Config {
    * isolation.
    */
   artifactPort: number
-  /** Where artifact source files live, inside the artifacts app. */
+  /**
+   * Where the tutor writes artifacts: the instance tree, which is this
+   * installation's own and is not in version control.
+   */
   artifactsSrcDir: string
+  /**
+   * The artifacts that ship with Faden — a reference set the tutor reads and
+   * never writes to, and the figures the seeded example course renders.
+   *
+   * Separate from the instance tree so that a checkout holds Faden and nothing
+   * a learner has been taught, and so deleting a topic cannot reach them.
+   */
+  artifactsBaseDir: string
   /** `127.0.0.1` by default; `0.0.0.0` to reach it over Tailscale. */
   host: string
   /** When set, every request must carry `Authorization: Bearer <token>`. */
@@ -33,28 +44,34 @@ const num = (value: string | undefined, fallback: number) => {
 }
 
 export function loadConfig(env = process.env): Config {
-  const dataDir = resolve(
-    env.HEKASTOS_DATA_DIR ?? resolve(homedir(), ".hekastos")
-  )
-  const host = env.HEKASTOS_HOST ?? "127.0.0.1"
-  const token = env.HEKASTOS_TOKEN?.trim() || null
+  const dataDir = resolve(env.FADEN_DATA_DIR ?? resolve(homedir(), ".faden"))
+  const host = env.FADEN_HOST ?? "127.0.0.1"
+  const token = env.FADEN_TOKEN?.trim() || null
 
   if (host !== "127.0.0.1" && host !== "localhost" && !token) {
     throw new Error(
-      `Refusing to bind ${host} without HEKASTOS_TOKEN set — ` +
+      `Refusing to bind ${host} without FADEN_TOKEN set — ` +
         `a non-loopback bind exposes shell access via the agent.`
     )
   }
 
   return {
     dataDir,
-    port: num(env.HEKASTOS_PORT, 4317),
-    artifactPort: num(env.HEKASTOS_ARTIFACT_PORT, 4819),
+    port: num(env.FADEN_PORT, 4317),
+    artifactPort: num(env.FADEN_ARTIFACT_PORT, 4819),
     // Artifacts are source in the monorepo, not blobs in the data directory:
-    // that is what lets them share a component kit and be typechecked.
+    // that is what lets them share a component kit and be typechecked. The
+    // instance tree sits inside the app rather than beside the database for
+    // that same reason — a file outside the project root resolves neither its
+    // imports nor its Tailwind utilities, and the artifact renders unstyled.
+    // `.gitignore` is what keeps it out of the repository.
     artifactsSrcDir: resolve(
-      env.HEKASTOS_ARTIFACTS_SRC ??
-        resolve(import.meta.dirname, "../../artifacts/src/artifacts")
+      env.FADEN_ARTIFACTS_SRC ??
+        resolve(import.meta.dirname, "../../artifacts/src/instance")
+    ),
+    artifactsBaseDir: resolve(
+      env.FADEN_ARTIFACTS_BASE ??
+        resolve(import.meta.dirname, "../../artifacts/src/base")
     ),
     host,
     token,
@@ -62,7 +79,7 @@ export function loadConfig(env = process.env): Config {
 }
 
 export const paths = {
-  db: (dataDir: string) => resolve(dataDir, "hekastos.db"),
+  db: (dataDir: string) => resolve(dataDir, "faden.db"),
   workspaces: (dataDir: string) => resolve(dataDir, "workspaces"),
   piSessions: (dataDir: string) => resolve(dataDir, "pi-sessions"),
 }

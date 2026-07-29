@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { after, describe, it } from "node:test"
 import { openDb } from "../db/index.ts"
 import { createLessonPlan } from "../store/lessons.ts"
+import { setLearnerName } from "../store/preferences.ts"
 import {
   flagWatchItem,
   recordCheck,
@@ -21,16 +22,35 @@ import {
   VERBATIM_WINDOW,
 } from "./context.ts"
 
-const tmp = mkdtempSync(join(tmpdir(), "hekastos-context-"))
+const tmp = mkdtempSync(join(tmpdir(), "faden-context-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 let counter = 0
 
-function fixture(options: { withFiles?: boolean; withLesson?: boolean } = {}) {
+function fixture(
+  options: {
+    withFiles?: boolean
+    withLesson?: boolean
+    withPassport?: boolean
+  } = {}
+) {
   const db = openDb(":memory:")
   const hub = new ThreadHub(db)
-  const dir = join(tmp, `ws-${++counter}`)
+  // A whole install per fixture: the Passport is a singleton beside the topic
+  // directories, so sharing one root would leak it between tests.
+  const workspacesDir = join(tmp, `install-${++counter}`)
+  const dir = join(workspacesDir, "physics")
   mkdirSync(dir, { recursive: true })
+
+  if (options.withPassport) {
+    writeFileSync(
+      join(workspacesDir, "PASSPORT.md"),
+      "# Knowledge Passport\n\n## How they learn\n\n" +
+        "- Proofs only on demand; keep the maths load-bearing. — physics (provisional)\n" +
+        "\n## What they can already do\n\n- Exponents. — 2026-07-06\n",
+      "utf8"
+    )
+  }
 
   if (options.withFiles) {
     writeFileSync(
@@ -109,7 +129,14 @@ function fixture(options: { withFiles?: boolean; withLesson?: boolean } = {}) {
     setPointer(db, thread.id, { lessonId: lesson.id, pointerIndex: 1 })
   }
 
-  return { db, hub, workspaceId: workspace.id, threadId: thread.id, dir }
+  return {
+    db,
+    hub,
+    workspaceId: workspace.id,
+    threadId: thread.id,
+    dir,
+    workspacesDir,
+  }
 }
 
 describe("briefing", () => {
@@ -122,6 +149,78 @@ describe("briefing", () => {
     // learner has to ask for one-point-at-a-time all over again.
     assert.match(briefing, /one point at a time/i)
     assert.match(briefing, /Proofs only on demand/)
+  })
+
+  it("tells the tutor to teach on the opening turn rather than interview", () => {
+    const f = fixture()
+    appendUserMessage(f.db, f.hub, {
+      threadId: f.threadId,
+      text: "what happens if you fall into a black hole, when do you die?",
+    })
+    const briefing = buildBriefing(f.db, f.threadId)
+
+    assert.match(briefing, /you have not spoken yet/)
+    assert.doesNotMatch(briefing, /You are mid-course/)
+    // The failure this replaces: a turn of questions the opening message had
+    // already answered, then a second turn asking permission to start.
+    assert.match(briefing, /teach the first point in this same turn/)
+    assert.match(briefing, /do not need agreeing first/)
+  })
+
+  it("drops the opening instruction once the tutor has spoken", () => {
+    const f = fixture()
+    const turn = new AssistantTurn(f.db, f.hub, { threadId: f.threadId })
+    turn.tag({ kind: "point" })
+    turn.finish()
+    const briefing = buildBriefing(f.db, f.threadId)
+
+    assert.match(briefing, /You are mid-course/)
+    assert.doesNotMatch(briefing, /you have not spoken yet/)
+  })
+
+  it("carries the Knowledge Passport, ahead of the mission", () => {
+    const f = fixture({ withFiles: true, withPassport: true })
+    const briefing = buildBriefing(f.db, f.threadId, {
+      workspacesDir: f.workspacesDir,
+    })
+
+    assert.match(briefing, /keep the maths load-bearing/)
+    // Who is in front of you outranks what you came to teach them: a tutor that
+    // reads the roadmap first pitches the opening turn at the wrong person.
+    assert.ok(
+      briefing.indexOf("Knowledge Passport") < briefing.indexOf("## Mission"),
+      "the Passport should come before the mission"
+    )
+  })
+
+  it("carries the learner's name, ahead of the Passport", () => {
+    const f = fixture({ withFiles: true, withPassport: true })
+    setLearnerName(f.db, "Pau")
+    const briefing = buildBriefing(f.db, f.threadId, {
+      workspacesDir: f.workspacesDir,
+    })
+
+    assert.match(briefing, /They are called Pau/)
+    // What they said about themselves outranks what the tutor concluded about
+    // them, because only one of the two is a guess.
+    assert.ok(
+      briefing.indexOf("They are called Pau") <
+        briefing.indexOf("Knowledge Passport"),
+      "the name should come before the Passport"
+    )
+  })
+
+  it("says nothing about a name when none has been given", () => {
+    const f = fixture({ withFiles: true })
+    assert.doesNotMatch(buildBriefing(f.db, f.threadId), /## Who you are/)
+  })
+
+  it("omits the Passport when nothing has been written to one", () => {
+    const f = fixture({ withFiles: true })
+    const briefing = buildBriefing(f.db, f.threadId, {
+      workspacesDir: f.workspacesDir,
+    })
+    assert.doesNotMatch(briefing, /Knowledge Passport/)
   })
 
   it("prefers the preferences section over the whole notes file", () => {

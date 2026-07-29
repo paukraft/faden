@@ -22,6 +22,12 @@ export interface PendingAttachment {
 }
 
 export interface AttachmentsHandle {
+  /**
+   * Whether files can be taken at all. A message being written to start a
+   * topic has no thread to upload into yet, and a paperclip that silently
+   * does nothing is worse than no paperclip.
+   */
+  enabled: boolean
   pending: PendingAttachment[]
   /** An upload is still in flight, so a send would leave a file behind. */
   uploading: boolean
@@ -149,6 +155,7 @@ export function useAttachments(
   )
 
   return {
+    enabled: threadId !== null,
     pending,
     uploading: pending.some((entry) => !entry.id && !entry.error),
     add,

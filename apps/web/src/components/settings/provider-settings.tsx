@@ -162,7 +162,11 @@ function ProviderRow({
 
   return (
     <div className="rounded-xl border border-border bg-card">
-      <div className="flex items-center gap-3 px-3 py-2.5">
+      {/* Name and buttons share a line while the buttons still leave the name
+          somewhere to be read. Below that they take a line each — the same row,
+          folded, rather than a name cropped to three letters so that a
+          "Disconnect" nobody can reach the name of stays on the end of it. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
         {/* The name and what it offers open the list; the buttons beside them
             do their own thing. Splitting it this way is what lets the whole
             left half be the target without nesting controls. */}
@@ -171,7 +175,7 @@ function ProviderRow({
           disabled={!openable}
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
-          className="group -m-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default"
+          className="group -m-1 flex min-w-0 flex-1 basis-full items-center gap-3 rounded-lg p-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default sm:basis-auto"
         >
           <ProviderAvatar
             providerId={provider.id}
@@ -210,7 +214,7 @@ function ProviderRow({
           </div>
         </button>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {provider.connected ? (
             provider.revocable ? (
               <Button
@@ -325,9 +329,13 @@ function Defaults({
   }, [catalogue])
 
   return (
-    <section className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5">
+    // The sentence and the control sit side by side while both can be read
+    // that way. Narrower, the pair would split the row between a paragraph one
+    // word wide and a picker with no room for a model's name, so the control
+    // drops under what it is labelled by instead.
+    <section className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium">Default model</span>
+        <span className="text-sm font-medium">Default model</span>
         <span className="text-xs text-pretty text-muted-foreground/70">
           What a new topic opens on. The composer can still move any single
           message elsewhere.
@@ -335,14 +343,16 @@ function Defaults({
       </div>
 
       {choice ? (
-        <ModelPicker
-          catalogue={catalogue}
-          value={choice}
-          onChange={(next) => {
-            setChoice(next)
-            onChange(next)
-          }}
-        />
+        <div className="-mx-1 min-w-0 sm:mx-0 sm:shrink-0">
+          <ModelPicker
+            catalogue={catalogue}
+            value={choice}
+            onChange={(next) => {
+              setChoice(next)
+              onChange(next)
+            }}
+          />
+        </div>
       ) : (
         <span className="px-2 text-xs text-muted-foreground/70">
           Nothing to run yet

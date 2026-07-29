@@ -34,10 +34,11 @@ export interface SendOptions extends ModelChoice {
 
 export interface TurnDriver {
   /**
-   * Open a freshly created topic: the tutor speaks first, before the learner
-   * has said anything. No learner message is recorded, because there is none.
+   * Open a freshly created topic. `intro` is what the learner typed to start
+   * it — recorded as their first message, and what the tutor names the topic
+   * from before it asks them anything.
    */
-  begin(threadId: string, choice?: ModelChoice): Promise<void>
+  begin(threadId: string, intro: string, choice?: ModelChoice): Promise<void>
   /** Deliver a learner message, with any files they attached, and run a turn. */
   send(threadId: string, text: string, options?: SendOptions): Promise<void>
   /**

@@ -4,7 +4,7 @@ import type {
   ArtifactVersion,
 } from "@workspace/contracts"
 import { existsSync, utimesSync } from "node:fs"
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import { type Db, transact } from "../db/index.ts"
 import { newId, nowIso } from "../ids.ts"
 
@@ -58,14 +58,77 @@ const SELECT = `
 
 /** Only `[a-z0-9-]` reaches the filesystem, so a slug cannot escape its dir. */
 export function normalizeSlug(slug: string): string {
-  const clean = slug
+  const clean = slugify(slug)
+  if (!clean) throw new Error(`Unusable artifact slug: ${JSON.stringify(slug)}`)
+  return clean
+}
+
+/**
+ * The same thing for names that are allowed to survive as nothing — a title
+ * written in a script this reduces to an empty string is a name to fall back
+ * from, not an error to throw at whoever typed it.
+ */
+export function slugify(text: string): string {
+  return text
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 64)
-  if (!clean) throw new Error(`Unusable artifact slug: ${JSON.stringify(slug)}`)
-  return clean
+}
+
+/**
+ * The directory name this topic's artifacts live under.
+ *
+ * A readable name rather than a thread id, because the tutor reads its
+ * neighbours before writing and a directory of ids invites none of that. But
+ * readable names collide — a topic's own directory basename is only unique
+ * among topics under one workspaces root — and two topics sharing a namespace
+ * share `<topic>/<slug>/v1.tsx`, where the second one written silently
+ * replaces the figure the first still shows. So the first artifact fixes the
+ * namespace, and a name another topic already publishes under is passed over.
+ *
+ * Checked against artifact rows rather than the directory listing: the tutor
+ * is handed a path before it writes, and a namespace that changed once the
+ * file existed would send `register_artifact` looking in the wrong place.
+ *
+ * Taken from the title rather than the directory, because the directory was
+ * named before anyone knew what the topic was — from the sentence the learner
+ * opened with — and the title is what the tutor picked once it did.
+ */
+export function artifactNamespace(
+  db: Db,
+  workspace: { id: string; title: string; dir: string },
+  /**
+   * Names the base tree already publishes under. A learner's topic never gets
+   * one: the two trees share a route space, so a course called "Example" would
+   * otherwise resolve to the figures Faden ships rather than its own.
+   */
+  reserved: readonly string[] = []
+): string {
+  const mine = db
+    .prepare(
+      `SELECT a.topic FROM artifact a
+         JOIN thread t ON t.id = a.thread_id
+        WHERE t.workspace_id = ? AND a.topic <> ''
+        ORDER BY a.created_at LIMIT 1`
+    )
+    .get(workspace.id) as { topic: string } | undefined
+  if (mine) return mine.topic
+
+  const base =
+    slugify(workspace.title) || normalizeSlug(basename(workspace.dir))
+  const taken = db.prepare(
+    `SELECT 1 FROM artifact a
+       JOIN thread t ON t.id = a.thread_id
+      WHERE a.topic = ? AND t.workspace_id <> ? LIMIT 1`
+  )
+
+  for (let n = 1; n <= 999; n++) {
+    const name = n === 1 ? base : `${base}-${n}`
+    if (!reserved.includes(name) && !taken.get(name, workspace.id)) return name
+  }
+  throw new Error(`No free artifact namespace for ${workspace.dir}`)
 }
 
 /**

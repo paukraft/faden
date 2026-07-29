@@ -1,46 +1,137 @@
+import type { Icon } from "@phosphor-icons/react"
 import {
   ArrowRightIcon,
-  ArrowsClockwiseIcon,
   ArrowUpIcon,
   CheckIcon,
+  ClockCounterClockwiseIcon,
+  ExamIcon,
+  HandPalmIcon,
+  LightbulbIcon,
   PaperclipIcon,
+  PencilSimpleIcon,
+  QuestionIcon,
   StopIcon,
 } from "@phosphor-icons/react"
-import type { DragEvent, RefObject } from "react"
+import type { DragEvent, ReactNode, Ref, RefObject } from "react"
 import { useRef, useState } from "react"
 
 import { ComposerAttachments } from "@/components/chat/attachments"
 import { ModelPicker } from "@/components/chat/model-picker"
 import type { AttachmentsHandle } from "@/hooks/use-attachments"
+import { hitArea } from "@/lib/layout"
+import type { Message } from "@/lib/learning"
 import type { ModelChoice, ModelListResponse } from "@/lib/models"
 import { findModel } from "@/lib/models"
 import { Button } from "@workspace/ui/components/button"
+import { Reveal } from "@workspace/ui/components/reveal"
 import { cn } from "@workspace/ui/lib/utils"
 
 /**
  * A click here is the learner speaking, so every one of these lands in the
- * transcript as their message.
+ * transcript as their message, in words they would own months later.
  *
  * What differs is what the tutor is told. The queue pointer lives on the
- * server, so "ok" and "next" go as a command rather than a sentence it has to
+ * server, so continuing goes as a command rather than a sentence it has to
  * interpret — which is what makes a four-turn detour unable to lose anyone's
- * place. The rest are ordinary questions.
+ * place. The rest are ordinary questions, and they exist for the moves the
+ * doctrine waits to be asked for: a derivation it parks rather than imposes, a
+ * check the learner wants before moving on. Typing those is friction; not
+ * typing them is a course that never goes deep.
  */
-const quickReplies = [
-  { label: "ok", command: "advance" as const, icon: CheckIcon },
-  { label: "next", command: "advance" as const, icon: ArrowRightIcon },
-  {
-    label: "explain that differently",
-    command: "text" as const,
-    icon: ArrowsClockwiseIcon,
-  },
+type QuickReply = {
+  label: string
+  command: "advance" | "text"
+  icon: Icon
+}
+
+const LOST: QuickReply = {
+  label: "lost me",
+  command: "text",
+  icon: HandPalmIcon,
+}
+
+/** The ordinary stop: a point delivered, the floor handed back. */
+const AFTER_A_POINT: QuickReply[] = [
+  { label: "next", command: "advance", icon: ArrowRightIcon },
+  LOST,
+  { label: "why is that?", command: "text", icon: QuestionIcon },
+  { label: "quiz me", command: "text", icon: ExamIcon },
 ]
 
-/** How far above the composer the stream masks itself out. */
-export const COMPOSER_FADE = 96
+/**
+ * The tutor asked *them* something. Next is deliberately absent: it would tell
+ * the tutor to deliver the following point, which is the learner skipping being
+ * assessed with a button that looks like agreement.
+ */
+const AWAITING_AN_ANSWER: QuickReply[] = [
+  { label: "not sure — hint?", command: "text", icon: LightbulbIcon },
+  LOST,
+]
 
-/** Gap between the end of that dissolve and the quick replies. */
-const CLEARANCE = 24
+/** A mission or roadmap on the table, which is blocked until they say. */
+const AWAITING_AGREEMENT: QuickReply[] = [
+  { label: "looks good", command: "text", icon: CheckIcon },
+  { label: "not quite — change it", command: "text", icon: PencilSimpleIcon },
+]
+
+const RESUMING: QuickReply = {
+  label: "where were we?",
+  command: "text",
+  icon: ClockCounterClockwiseIcon,
+}
+
+/** Long enough that the last turn is a memory rather than the thing on screen. */
+const GAP_MS = 24 * 60 * 60 * 1000
+
+/**
+ * What to offer, read off the turn being answered.
+ *
+ * A course runs for months, so the composer is looked at in three quite
+ * different states, and one fixed row is wrong in two of them. The tutor
+ * already declares what each turn was doing; this is that declaration spent.
+ */
+export function quickReplies(
+  messages: Array<Message>,
+  now: number
+): QuickReply[] {
+  let last: Message | undefined
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index].role === "assistant") {
+      last = messages[index]
+      break
+    }
+  }
+
+  const row =
+    last?.kind === "check" || last?.kind === "drill"
+      ? AWAITING_AN_ANSWER
+      : last?.kind === "plan"
+        ? AWAITING_AGREEMENT
+        : AFTER_A_POINT
+
+  // Back after a day away, the useful move is not the next point but the last
+  // one. Only the row's first reply survives alongside it: the rest ask about
+  // an explanation nobody has reread yet.
+  const said = messages.at(-1)?.createdAt
+  const away = said ? now - Date.parse(said) > GAP_MS : false
+
+  return away ? [RESUMING, row[0]] : row
+}
+
+/**
+ * How far above the composer the stream masks itself out, and the gap between
+ * the end of that dissolve and the quick replies.
+ *
+ * A run-up chosen for a laptop is a third of a phone held sideways — the box,
+ * the replies and the dissolve above them would leave two lines of conversation
+ * on screen. So on a short window it is spent rather than kept: enough of a
+ * dissolve that the controls stay legible against whatever passes under them,
+ * and no more. The stream masks itself with these numbers, so they are read
+ * from one place.
+ */
+export function composerFade(isShort: boolean) {
+  return isShort ? { fade: 40, clearance: 10 } : { fade: 96, clearance: 24 }
+}
 
 /**
  * Writing a message: the box, the files, the model it will run on.
@@ -64,6 +155,7 @@ export function ComposerBox({
   onInterrupt,
   submitLabel = "Send",
   autoFocus = false,
+  fieldRef,
   className,
 }: {
   value: string
@@ -84,6 +176,11 @@ export function ComposerBox({
   onInterrupt?: () => void
   submitLabel?: string
   autoFocus?: boolean
+  /**
+   * The field itself, not the box around it — the only thing a caller outside
+   * ever wants a handle on is where the cursor goes.
+   */
+  fieldRef?: Ref<HTMLTextAreaElement>
   className?: string
 }) {
   const [dragging, setDragging] = useState(false)
@@ -101,7 +198,7 @@ export function ComposerBox({
 
   /** Files can arrive from the picker, a paste, or a drop; all land here. */
   const take = (files: FileList | null | undefined) => {
-    if (files && files.length > 0) attachments.add(files)
+    if (attachments.enabled && files && files.length > 0) attachments.add(files)
   }
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -123,6 +220,7 @@ export function ComposerBox({
   return (
     <div
       onDragOver={(event) => {
+        if (!attachments.enabled) return
         event.preventDefault()
         setDragging(true)
       }}
@@ -153,6 +251,7 @@ export function ComposerBox({
       />
 
       <textarea
+        ref={fieldRef}
         value={value}
         autoFocus={autoFocus}
         onChange={(event) => onValueChange(event.target.value)}
@@ -168,7 +267,10 @@ export function ComposerBox({
         onPaste={(event) => take(event.clipboardData.files)}
         rows={1}
         placeholder={dragging ? "Drop it in…" : placeholder}
-        className="field-sizing-content max-h-48 min-h-11 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-sm outline-none"
+        // Capped against the window rather than at a fixed height: 12rem of box
+        // on a phone held sideways is the whole screen, and a composer that
+        // covers the thing being answered is not a composer.
+        className="field-sizing-content max-h-[min(12rem,40svh)] min-h-11 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-sm outline-none"
       />
 
       {unseenImages ? (
@@ -179,27 +281,40 @@ export function ComposerBox({
       ) : null}
 
       <div className="flex items-center justify-between gap-2 p-2">
-        <div className="flex items-center gap-0.5">
-          <input
-            ref={fileRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(event) => {
-              take(event.target.files)
-              // Cleared so picking the same file twice still fires.
-              event.target.value = ""
-            }}
-          />
-          <Button
-            size="icon"
-            variant="ghost"
-            className="rounded-lg text-muted-foreground hover:text-foreground"
-            aria-label="Attach a file"
-            onClick={() => fileRef.current?.click()}
-          >
-            <PaperclipIcon />
-          </Button>
+        {/* The model picker is the widest thing in here and the only one that
+            can give ground, so it is what shrinks — the buttons either side
+            keep their size, because a target that scales with the window is a
+            target that stops being hittable on the windows that need it most. */}
+        <div className="flex min-w-0 items-center gap-0.5">
+          {/* Absent rather than disabled where there is no thread to upload
+              into yet: nothing about a topic being started is broken. */}
+          {attachments.enabled ? (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(event) => {
+                  take(event.target.files)
+                  // Cleared so picking the same file twice still fires.
+                  event.target.value = ""
+                }}
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                className={cn(
+                  hitArea,
+                  "rounded-lg text-muted-foreground hover:text-foreground pointer-coarse:size-9"
+                )}
+                aria-label="Attach a file"
+                onClick={() => fileRef.current?.click()}
+              >
+                <PaperclipIcon />
+              </Button>
+            </>
+          ) : null}
 
           {catalogue && model ? (
             <ModelPicker
@@ -210,9 +325,14 @@ export function ComposerBox({
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {onCancel ? (
-            <Button variant="ghost" size="sm" onClick={onCancel}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="pointer-coarse:h-8 pointer-coarse:px-2.5"
+              onClick={onCancel}
+            >
               Cancel
             </Button>
           ) : null}
@@ -221,7 +341,7 @@ export function ComposerBox({
             <Button
               size="icon"
               variant="secondary"
-              className="rounded-lg"
+              className={cn(hitArea, "rounded-lg pointer-coarse:size-9")}
               aria-label="Stop"
               onClick={onInterrupt}
             >
@@ -231,7 +351,7 @@ export function ComposerBox({
             <Button
               size="icon"
               disabled={!canSend}
-              className="rounded-lg"
+              className={cn(hitArea, "rounded-lg pointer-coarse:size-9")}
               aria-label={submitLabel}
               onClick={submit}
             >
@@ -252,8 +372,11 @@ export function ComposerBox({
 export function Composer({
   ref,
   isLifted,
+  isShort,
+  peek,
   catalogue,
   model,
+  messages,
   attachments,
   busy,
   onModelChange,
@@ -263,8 +386,14 @@ export function Composer({
 }: {
   ref: RefObject<HTMLDivElement | null>
   isLifted: boolean
+  /** A window with no height to spare: the run-up above the box shrinks. */
+  isShort: boolean
+  /** The artifact readout, where the window is too narrow to dock one. */
+  peek?: ReactNode
   catalogue: ModelListResponse | null
   model: ModelChoice | null
+  /** The conversation so far — what the quick replies are chosen against. */
+  messages: Array<Message>
   attachments: AttachmentsHandle
   onModelChange: (choice: ModelChoice) => void
   /** A turn is running: the send button becomes a stop button. */
@@ -275,47 +404,64 @@ export function Composer({
 }) {
   const [value, setValue] = useState("")
 
+  // Read at render rather than held in state: the row is hidden mid-turn and
+  // every event that could change it re-renders this anyway, so a timer to
+  // notice the day passing would be a subscription with nothing to show for it.
+  const replies = quickReplies(messages, Date.now())
+  const { fade, clearance } = composerFade(isShort)
+
   return (
     <div
       ref={ref}
-      className="pointer-events-none absolute inset-x-0 bottom-0 px-6 pb-4"
-      style={{ paddingTop: COMPOSER_FADE + CLEARANCE }}
+      className="pointer-events-none absolute inset-x-0 bottom-0 px-4 sm:px-6"
+      style={{
+        paddingTop: fade + clearance,
+        // The home indicator is not a place a send button can live.
+        paddingBottom: `calc(env(safe-area-inset-bottom) + ${isShort ? "0.5rem" : "1rem"})`,
+      }}
     >
       <div className="pointer-events-auto mx-auto w-full max-w-3xl">
+        {peek}
+
         {/*
          * Seated on the composer rather than floating over the stream: same
          * radius family, same raised surface, no outline of their own — a row of
          * pills in their own shape read as a control from another app.
          *
-         * Mid-turn there is nothing here to press, and three greyed-out chips
-         * say that louder than an empty margin does, so they step out.
+         * Mid-turn there is nothing here to press, so they leave, and they take
+         * their row of height with them: a gap held open for absent chips is a
+         * hole between the artifact and the box, and reads as a bug. The box is
+         * anchored to the bottom, so what moves is what sits above the replies,
+         * never the thing being typed into.
+         *
+         * They run off the edge rather than onto a second line: wrapping costs
+         * a row of height on exactly the windows with none to give, and the
+         * replies are in the order they are worth pressing, so the ones that
+         * fall off the end are the ones that mattered least.
          */}
-        <div
-          className={cn(
-            "mb-2 flex flex-wrap items-center gap-1 transition-[opacity,transform] duration-200 ease-out",
-            busy && "translate-y-1 opacity-0"
-          )}
-        >
-          {quickReplies.map(({ label, command, icon: Icon }) => (
-            <Button
-              key={label}
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              className={cn(
-                "rounded-lg bg-card text-muted-foreground",
-                isLifted && "shadow-xs"
-              )}
-              onClick={() => {
-                if (command === "advance") onAdvance(label)
-                else onSend(label)
-              }}
-            >
-              <Icon data-icon="inline-start" />
-              {label}
-            </Button>
-          ))}
-        </div>
+        <Reveal open={!busy} className="-mx-4 sm:mx-0">
+          <div className="mb-2 no-scrollbar flex items-center gap-1 overflow-x-auto px-4 sm:flex-wrap sm:px-0">
+            {replies.map(({ label, command, icon: Icon }) => (
+              <Button
+                key={label}
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                className={cn(
+                  "shrink-0 rounded-lg bg-card text-muted-foreground pointer-coarse:h-8 pointer-coarse:px-2.5",
+                  isLifted && "shadow-xs"
+                )}
+                onClick={() => {
+                  if (command === "advance") onAdvance(label)
+                  else onSend(label)
+                }}
+              >
+                <Icon data-icon="inline-start" />
+                {label}
+              </Button>
+            ))}
+          </div>
+        </Reveal>
 
         <ComposerBox
           value={value}

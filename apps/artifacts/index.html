@@ -3,7 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Artifact</title>
+    <title>Faden</title>
+    <meta name="theme-color" content="#141414" />
+
+    <!--
+      An artifact is normally an iframe inside the chat, where none of this is
+      read. It matters when one is opened on its own — a link someone pasted, a
+      tab left open — and that page should still say Faden rather than come up
+      untitled and unbranded. The per-artifact title is set from the route in
+      `main.tsx`; this one is the fallback until the module runs.
+    -->
+    <meta property="og:title" content="Faden" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-image-on-light.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!--
+      Same split as the app: a tab sits in browser chrome, which follows the
+      system theme rather than the host's toggle, so `prefers-color-scheme` is
+      the right signal for the SVG pair. The .ico has no such mechanism and
+      stays one dark-plate file — the fallback for browsers that ignore
+      `image/svg+xml`, and for the bare /favicon.ico that bookmarks request.
+    -->
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="/logo-on-light.svg"
+      media="(prefers-color-scheme: light)"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="/logo-on-dark.svg"
+      media="(prefers-color-scheme: dark)"
+    />
+    <link rel="icon" sizes="48x48" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body>
     <div id="root"></div>

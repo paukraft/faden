@@ -1,22 +1,33 @@
-import { ArrowLeftIcon, PlugsConnectedIcon } from "@phosphor-icons/react"
+import { PlugsConnectedIcon, UserIcon } from "@phosphor-icons/react"
 import type { ComponentType } from "react"
 import { Link } from "@tanstack/react-router"
 
+import { PageShell } from "@/components/page-shell"
 import { cn } from "@workspace/ui/lib/utils"
 
 /**
- * What settings there are.
+ * What settings there are, in the order they are read in.
  *
  * A list rather than a switch, because the point of the shell is that the next
- * one is a row here and a route file — nothing else moves.
+ * one is a row here and a route file — nothing else moves. Exported because
+ * `/settings` itself has no page: it sends you to the first row, so the order
+ * here is the whole of what decides where opening settings lands.
+ *
+ * `as const` keeps each `to` a literal, which is what lets the router check
+ * both the links below and that redirect against the real route tree.
  */
-const sections: Array<{
+export const SETTINGS_SECTIONS = [
+  {
+    to: "/settings/personalisation",
+    label: "Personalisation",
+    icon: UserIcon,
+  },
+  { to: "/settings/providers", label: "Providers", icon: PlugsConnectedIcon },
+] as const satisfies ReadonlyArray<{
   to: string
   label: string
   icon: ComponentType<{ className?: string; weight?: "bold" | "fill" }>
-}> = [
-  { to: "/settings/providers", label: "Providers", icon: PlugsConnectedIcon },
-]
+}>
 
 /**
  * Settings, alongside the conversation rather than on top of it.
@@ -27,36 +38,29 @@ const sections: Array<{
  */
 export function SettingsShell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="h-svh overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-6 py-8">
-        <Link
-          to="/"
-          className="-ml-2 inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <ArrowLeftIcon weight="bold" className="size-3.5" />
-          Back to the conversation
-        </Link>
+    <PageShell>
+      {/* A column of sections beside the page, until a column of sections is
+          most of the page — then it is a row above it, which is the same list
+          spent on the axis there is room on. */}
+      <div className="flex flex-col gap-6 md:flex-row md:gap-10">
+        <nav className="-mx-4 no-scrollbar flex gap-1 overflow-x-auto px-4 md:mx-0 md:w-40 md:shrink-0 md:flex-col md:overflow-visible md:px-0">
+          {SETTINGS_SECTIONS.map((section) => (
+            <Link
+              key={section.to}
+              to={section.to}
+              className="flex h-7 shrink-0 items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:h-9"
+              activeProps={{
+                className: cn("bg-accent font-medium text-foreground"),
+              }}
+            >
+              <section.icon className="size-3.5" />
+              {section.label}
+            </Link>
+          ))}
+        </nav>
 
-        <div className="mt-6 flex flex-col gap-8 md:flex-row md:gap-10">
-          <nav className="flex gap-1 md:w-40 md:shrink-0 md:flex-col">
-            {sections.map((section) => (
-              <Link
-                key={section.to}
-                to={section.to}
-                className="flex h-7 items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                activeProps={{
-                  className: cn("bg-accent font-medium text-foreground"),
-                }}
-              >
-                <section.icon className="size-3.5" />
-                {section.label}
-              </Link>
-            ))}
-          </nav>
-
-          <div className="min-w-0 flex-1 pb-16">{children}</div>
-        </div>
+        <div className="min-w-0 flex-1">{children}</div>
       </div>
-    </main>
+    </PageShell>
   )
 }

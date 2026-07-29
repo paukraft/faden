@@ -78,8 +78,7 @@ export function createAttachment(
 
 export function getAttachment(db: Db, id: string): Attachment | null {
   const row = db.prepare(`${SELECT} WHERE id = ?`).get(id) as
-    | AttachmentRow
-    | undefined
+    AttachmentRow | undefined
   return row ? toAttachment(row) : null
 }
 

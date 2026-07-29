@@ -11,7 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as TopicsRouteImport } from './routes/topics'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
+import { Route as SettingsPersonalisationRouteImport } from './routes/settings.personalisation'
 import { Route as SettingsProvidersRouteImport } from './routes/settings.providers'
 import { Route as TThreadIdRouteImport } from './routes/t.$threadId'
 
@@ -25,9 +27,19 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TopicsRoute = TopicsRouteImport.update({
+  id: '/topics',
+  path: '/topics',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsIndexRoute = SettingsIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsPersonalisationRoute = SettingsPersonalisationRouteImport.update({
+  id: '/personalisation',
+  path: '/personalisation',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsProvidersRoute = SettingsProvidersRouteImport.update({
@@ -44,12 +56,16 @@ const TThreadIdRoute = TThreadIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/topics': typeof TopicsRoute
+  '/settings/personalisation': typeof SettingsPersonalisationRoute
   '/settings/providers': typeof SettingsProvidersRoute
   '/t/$threadId': typeof TThreadIdRoute
   '/settings/': typeof SettingsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/topics': typeof TopicsRoute
+  '/settings/personalisation': typeof SettingsPersonalisationRoute
   '/settings/providers': typeof SettingsProvidersRoute
   '/t/$threadId': typeof TThreadIdRoute
   '/settings': typeof SettingsIndexRoute
@@ -58,6 +74,8 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/topics': typeof TopicsRoute
+  '/settings/personalisation': typeof SettingsPersonalisationRoute
   '/settings/providers': typeof SettingsProvidersRoute
   '/t/$threadId': typeof TThreadIdRoute
   '/settings/': typeof SettingsIndexRoute
@@ -65,13 +83,27 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/settings' | '/settings/providers' | '/t/$threadId' | '/settings/'
+    | '/'
+    | '/settings'
+    | '/topics'
+    | '/settings/personalisation'
+    | '/settings/providers'
+    | '/t/$threadId'
+    | '/settings/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/settings/providers' | '/t/$threadId' | '/settings'
+  to:
+    | '/'
+    | '/topics'
+    | '/settings/personalisation'
+    | '/settings/providers'
+    | '/t/$threadId'
+    | '/settings'
   id:
     | '__root__'
     | '/'
     | '/settings'
+    | '/topics'
+    | '/settings/personalisation'
     | '/settings/providers'
     | '/t/$threadId'
     | '/settings/'
@@ -80,6 +112,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SettingsRoute: typeof SettingsRouteWithChildren
+  TopicsRoute: typeof TopicsRoute
   TThreadIdRoute: typeof TThreadIdRoute
 }
 
@@ -99,11 +132,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/topics': {
+      id: '/topics'
+      path: '/topics'
+      fullPath: '/topics'
+      preLoaderRoute: typeof TopicsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/': {
       id: '/settings/'
       path: '/'
       fullPath: '/settings/'
       preLoaderRoute: typeof SettingsIndexRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/personalisation': {
+      id: '/settings/personalisation'
+      path: '/personalisation'
+      fullPath: '/settings/personalisation'
+      preLoaderRoute: typeof SettingsPersonalisationRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/providers': {
@@ -124,11 +171,13 @@ declare module '@tanstack/react-router' {
 }
 
 interface SettingsRouteChildren {
+  SettingsPersonalisationRoute: typeof SettingsPersonalisationRoute
   SettingsProvidersRoute: typeof SettingsProvidersRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
 }
 
 const SettingsRouteChildren: SettingsRouteChildren = {
+  SettingsPersonalisationRoute: SettingsPersonalisationRoute,
   SettingsProvidersRoute: SettingsProvidersRoute,
   SettingsIndexRoute: SettingsIndexRoute,
 }
@@ -140,6 +189,7 @@ const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SettingsRoute: SettingsRouteWithChildren,
+  TopicsRoute: TopicsRoute,
   TThreadIdRoute: TThreadIdRoute,
 }
 export const routeTree = rootRouteImport

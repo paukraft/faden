@@ -3,6 +3,7 @@ import type {
   Message as ServerMessage,
   ThreadEvent,
   TopicDetailResponse,
+  TopicSummary,
 } from "@workspace/contracts"
 
 // Relative rather than aliased: this module and its tests are plain functions
@@ -11,6 +12,7 @@ import type {
   Lesson,
   Message,
   MessageArtifact,
+  MessageSource,
   PlannedLesson,
   Point,
   Topic,
@@ -29,6 +31,12 @@ import type {
 export interface TopicState {
   detail: TopicDetailResponse
   messages: ServerMessage[]
+  /**
+   * Ordinal the next page back starts below, or null once the whole thread is
+   * loaded. Only the tail arrives on a cold load, so this is how much of the
+   * conversation the client is still missing.
+   */
+  nextBefore: number | null
   /** Set when a turn failed; cleared when the next one starts. */
   error: string | null
   /** True between turn.start and turn.end. */
@@ -52,6 +60,8 @@ export function toTopic(state: TopicState): Topic {
   return {
     id: detail.topic.id,
     title: detail.topic.title,
+    description: detail.topic.description ?? "",
+    category: detail.topic.category,
     goal: detail.topic.goal ?? "",
     lastActive: relativeTime(detail.topic.updatedAt),
     lessonNumber: detail.topic.lessonNumber,
@@ -89,11 +99,18 @@ function toLesson(lesson: LessonPlan, detail: TopicDetailResponse): Lesson {
               : "upcoming",
   }))
 
-  return { id: lesson.id, title: lesson.title, points }
+  return {
+    id: lesson.id,
+    title: lesson.title,
+    status: lesson.status,
+    points,
+  }
 }
 
 function toMessages(state: TopicState): Message[] {
   const owners = artifactsByTurn(state.detail)
+  const cited = sourcesByTurn(state.detail)
+  const lastSpoken = lastSpokenByTurn(state.messages)
   const claimed = new Set<string>()
   // Between lessons the server records no lesson at all. Those turns continue
   // under the divider above them rather than opening one of their own.
@@ -124,6 +141,14 @@ function toMessages(state: TopicState): Message[] {
         : undefined
     if (artifact && turnId) claimed.add(turnId)
 
+    // Citations go at the foot of the turn, under the last thing it said —
+    // where a reader looks for them, and where they cannot interrupt prose
+    // that continues below.
+    const sources =
+      turnId && lastSpoken.get(turnId) === message.id
+        ? cited.get(turnId)
+        : undefined
+
     return [
       {
         id: message.id,
@@ -137,6 +162,7 @@ function toMessages(state: TopicState): Message[] {
         ...(message.kind ? { kind: message.kind } : {}),
         ...(message.label ? { label: message.label } : {}),
         ...(artifact ? { artifact } : {}),
+        ...(sources ? { sources } : {}),
         ...(streaming ? { streaming: true } : {}),
       },
     ]
@@ -177,6 +203,47 @@ function artifactsByTurn(
   return byTurn
 }
 
+/**
+ * What each turn cited, in the order it named them.
+ *
+ * A turn can cite twice — the tutor searched again after a follow-up — so this
+ * accumulates rather than replaces, and the server has already made the url
+ * unique within a turn.
+ */
+function sourcesByTurn(
+  detail: TopicDetailResponse
+): Map<string, MessageSource[]> {
+  const byTurn = new Map<string, MessageSource[]>()
+
+  for (const source of detail.sources) {
+    const pills = byTurn.get(source.turnId) ?? []
+    pills.push({ url: source.url, title: source.title, host: source.host })
+    byTurn.set(source.turnId, pills)
+  }
+
+  return byTurn
+}
+
+/**
+ * The last message of each turn that actually said something.
+ *
+ * Pi emits an assistant message per tool-call round, and the tutor cites after
+ * it has written the point — so the citing tool call is usually the *last*
+ * message of the turn, and it is empty. Hanging the pills off it would put them
+ * under nothing.
+ */
+function lastSpokenByTurn(messages: ServerMessage[]): Map<string, string> {
+  const byTurn = new Map<string, string>()
+
+  for (const message of messages) {
+    if (message.role !== "assistant" || !message.turnId) continue
+    if (!message.content.trim()) continue
+    byTurn.set(message.turnId, message.id)
+  }
+
+  return byTurn
+}
+
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
@@ -208,6 +275,39 @@ export function messageTime(iso: string): string {
     ...(sameYear ? {} : { year: "numeric" }),
   })
   return `${day} ${clock}`
+}
+
+/**
+ * Every lesson on the roadmap has its record written, and none is in progress.
+ *
+ * Between two lessons there is no lesson in progress either, and a course whose
+ * last record is written never has one again — so the count behind it is what
+ * tells a finished course from one nobody has opened. Read by the label below
+ * and by the lists that stop showing a course once it is done, which have to
+ * agree about what done means.
+ */
+export function isComplete(topic: TopicSummary): boolean {
+  return (
+    !topic.lessonNumber &&
+    topic.lessonsDone > 0 &&
+    topic.lessonsDone >= topic.lessonCount
+  )
+}
+
+/**
+ * Position, not a percentage.
+ *
+ * Only the lesson being taught has points at all — the rest of the course is
+ * titles until the tutor writes it — so a fraction of the whole would be a
+ * denominator that moves every time a lesson is planned.
+ */
+export function progressLabel(topic: TopicSummary): string {
+  if (topic.lessonNumber && topic.lessonCount) {
+    return `Lesson ${topic.lessonNumber} of ${topic.lessonCount}`
+  }
+  if (isComplete(topic)) return "Course complete"
+  if (topic.pointsDone > 0) return `${topic.pointsDone} points`
+  return "Not started"
 }
 
 /** "2h", "3d" — how long ago a topic was last touched. */
@@ -293,6 +393,30 @@ export function applyEvent(state: TopicState, event: ThreadEvent): TopicState {
         },
       }
 
+    case "topic.named":
+      // The tutor named it mid-turn, over the sentence the learner started it
+      // with. Folded rather than refetched: it is three short fields, and the
+      // heading it replaces is on screen while the answer under it is still
+      // streaming.
+      return {
+        ...state,
+        detail: {
+          ...state.detail,
+          topic: {
+            ...state.detail.topic,
+            title: event.title,
+            description: event.description,
+            category: event.category,
+          },
+          workspace: {
+            ...state.detail.workspace,
+            title: event.title,
+            description: event.description,
+            category: event.category,
+          },
+        },
+      }
+
     case "thread.rewound":
       // The learner edited a message, so the server deleted it and everything
       // after it. Folding it here rather than refetching is what makes replay
@@ -336,6 +460,7 @@ export const RELOAD_EVENTS: ReadonlySet<ThreadEvent["type"]> = new Set([
   "artifact.created",
   "artifact.version",
   "artifact.shown",
+  "source.cited",
   "thread.rewound",
 ])
 

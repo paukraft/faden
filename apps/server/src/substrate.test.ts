@@ -25,7 +25,7 @@ import { createWorkspace } from "./store/workspaces.ts"
 import { ThreadHub } from "./threads/hub.ts"
 import { AssistantTurn, appendUserMessage } from "./threads/turn.ts"
 
-const tmp = mkdtempSync(join(tmpdir(), "hekastos-test-"))
+const tmp = mkdtempSync(join(tmpdir(), "faden-test-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 interface Fixture {

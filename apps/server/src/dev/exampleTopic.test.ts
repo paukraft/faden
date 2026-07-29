@@ -11,7 +11,7 @@ import { listTopics } from "../store/topics.ts"
 import { ThreadHub } from "../threads/hub.ts"
 import { seedExampleTopic } from "./exampleTopic.ts"
 
-const tmp = mkdtempSync(join(tmpdir(), "hekastos-example-"))
+const tmp = mkdtempSync(join(tmpdir(), "faden-example-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 /**
@@ -25,9 +25,9 @@ function seed() {
     db,
     hub: new ThreadHub(db),
     workspacesDir: tmp,
-    artifactsSrcDir: resolve(
+    artifactsBaseDir: resolve(
       import.meta.dirname,
-      "../../../artifacts/src/artifacts"
+      "../../../artifacts/src/base"
     ),
     artifactBaseUrl: "http://localhost:4819",
   })
@@ -44,6 +44,7 @@ describe("the example topic", () => {
     assert.equal(topic?.lessonCount, 4)
     // Five points from the finished lesson, two into the current one.
     assert.equal(topic?.pointsDone, 7)
+    assert.match(topic?.description ?? "", /intuition first/)
     assert.match(topic?.goal ?? "", /Intuition first/)
 
     assert.equal(getThread(db, threadId)?.pointerIndex, 2)
@@ -93,9 +94,9 @@ describe("the example topic", () => {
       db,
       hub,
       workspacesDir: tmp,
-      artifactsSrcDir: resolve(
+      artifactsBaseDir: resolve(
         import.meta.dirname,
-        "../../../artifacts/src/artifacts"
+        "../../../artifacts/src/base"
       ),
       artifactBaseUrl: "http://localhost:4819",
     }

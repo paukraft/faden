@@ -16,6 +16,10 @@ export default defineConfig({
   resolve: {
     alias: {
       "@kit": fileURLToPath(new URL("./src/kit/index.ts", import.meta.url)),
+      // The tutor's own components, the ones a second topic wanted too. A
+      // directory rather than a barrel: it writes files there itself, and an
+      // index it has to remember to update is an index that goes stale.
+      "@shared": fileURLToPath(new URL("./src/instance/_shared", import.meta.url)),
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
     // `@workspace/ui` is deliberately NOT aliased: it is a workspace package
@@ -31,6 +35,9 @@ export default defineConfig({
     strictPort: true,
     // Embedded cross-origin, so the dev server must allow it.
     cors: true,
+    // Same reason as the web app: a Bonjour or Tailscale name is neither
+    // localhost nor a bare IP, and Vite 403s an unrecognised Host header.
+    allowedHosts: [".local", ".ts.net"],
   },
   build: {
     outDir: "dist",

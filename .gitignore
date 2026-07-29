@@ -16,3 +16,8 @@ todos.json
 
 # typescript
 *.tsbuildinfo
+
+# Learner data — real courses live in ~/.faden; artifacts the tutor writes
+# land in the instance tree. Neither belongs in a published checkout.
+/workspaces
+/apps/artifacts/src/instance

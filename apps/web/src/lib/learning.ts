@@ -1,4 +1,24 @@
-import type { Attachment, MessageKind } from "@workspace/contracts"
+import type {
+  Attachment,
+  LessonStatus,
+  MessageKind,
+  TopicCategory,
+} from "@workspace/contracts"
+
+/**
+ * The one line under a topic's name, wherever it is shown.
+ *
+ * The tutor writes it with the name, so a topic has none for its opening turn
+ * — and MISSION.md's purpose section says the same thing at length, in the
+ * learner's own words. Falling back to that is what keeps a card from being a
+ * bare title while the intake conversation is still going on.
+ */
+export function topicLine(topic: {
+  description: string | null
+  goal: string | null
+}): string {
+  return topic.description || topic.goal || ""
+}
 
 export type Role = "assistant" | "user"
 
@@ -12,6 +32,8 @@ export type Point = {
 export type Lesson = {
   id: string
   title: string
+  /** `planned` is drafted but not begun — nothing has been said under it yet. */
+  status: LessonStatus
   points: Array<Point>
 }
 
@@ -37,6 +59,14 @@ export type MessageArtifact = {
   hint: string
 }
 
+/** A page the turn taught from, drawn as a pill under its prose. */
+export type MessageSource = {
+  url: string
+  title: string
+  /** Host without `www.` — what the pill reads, and the icon's key. */
+  host: string
+}
+
 export type Message = {
   id: string
   role: Role
@@ -60,6 +90,11 @@ export type Message = {
   label?: string
   /** pinned to the message, not the topic — scrolling back shows what was there then */
   artifact?: MessageArtifact
+  /**
+   * Pages this turn cited. On the turn's last spoken message, so they sit at
+   * the foot of the prose they back rather than in the middle of it.
+   */
+  sources?: Array<MessageSource>
   /** still being written — the last block in the stream, and only ever one */
   streaming?: boolean
   /**
@@ -74,6 +109,11 @@ export type Message = {
 export type Topic = {
   id: string
   title: string
+  /** The tutor's line under the name. Empty until it has named the topic. */
+  description: string
+  /** The shelf it sits on, filed in the same breath. Null until then. */
+  category: TopicCategory | null
+  /** MISSION.md's purpose, which stands in until then. See `topicLine`. */
   goal: string
   /** relative label for the sidebar, e.g. "2h" */
   lastActive: string
@@ -148,26 +188,6 @@ export function groupIntoBlocks(messages: Array<Message>): Array<MessageBlock> {
   return blocks
 }
 
-/**
- * Ids of the assistant messages that first introduce a point — those get the point
- * label. Follow-up answers inside the same point stay unlabelled.
- */
-export function pointIntroMessageIds(messages: Array<Message>): Set<string> {
-  const seen = new Set<string>()
-
-  return messages.reduce<Set<string>>((intros, message) => {
-    if (
-      message.role === "assistant" &&
-      message.pointId &&
-      !seen.has(message.pointId)
-    ) {
-      seen.add(message.pointId)
-      intros.add(message.id)
-    }
-    return intros
-  }, new Set())
-}
-
 export function findLesson(topic: Topic, lessonId: string) {
   return topic.lessons.find((lesson) => lesson.id === lessonId)
 }
@@ -184,7 +204,15 @@ export type OutlineEntry = {
    */
   messageId: string
   title: string
-} & ({ kind: "point"; status: Point["status"] } | { kind: "side" })
+} & (
+  | {
+      kind: "point"
+      status: Point["status"]
+      /** 1-based position in the lesson's point list, so the legend can number it */
+      position: number
+    }
+  | { kind: "side" }
+)
 
 export type OutlineLesson = {
   id: string
@@ -202,12 +230,42 @@ export const lessonAnchorId = (lessonId: string) => `lesson-${lessonId}`
 export const messageAnchorId = (messageId: string) => `message-${messageId}`
 
 /**
- * What the conversation has actually covered, in the order it happened — taught
- * points with the learner's side questions in between. Nothing upcoming: this is a
- * legend of the chat, not a syllabus.
+ * What the course has covered: every lesson begun, in the roadmap's order, with
+ * the turns that happened listed under each.
+ *
+ * The lessons come from the plan and not from the transcript, because only the
+ * tail of a months-long thread is ever loaded. A legend read off the messages
+ * loses lesson one the moment it falls out of that window — and takes its point
+ * count with it, which is the half the reader was using to see how far they had
+ * come. The entries are the other way round: they are turns, so a lesson that
+ * has not been paged back in yet lists nothing until it has.
+ *
+ * Nothing upcoming — that is the roadmap's job, and it has its own list.
  */
 export function conversationOutline(topic: Topic): Array<OutlineLesson> {
-  const lessons: Array<OutlineLesson> = []
+  const entries = outlineEntries(topic)
+
+  return topic.lessons.flatMap((lesson, index) =>
+    // A plan is drafted and begun as two separate moves, so a lesson can exist
+    // with nothing said under it. It is not covered, and it has no anchor.
+    lesson.status === "planned"
+      ? []
+      : [
+          {
+            id: lesson.id,
+            number: index + 1,
+            title: lesson.title,
+            anchorId: lessonAnchorId(lesson.id),
+            ...lessonProgress(lesson),
+            entries: entries.get(lesson.id) ?? [],
+          },
+        ]
+  )
+}
+
+/** The navigable turns of each lesson, in the order they were said. */
+function outlineEntries(topic: Topic): Map<string, Array<OutlineEntry>> {
+  const byLesson = new Map<string, Array<OutlineEntry>>()
   const seenPoints = new Set<string>()
 
   for (const message of topic.messages) {
@@ -220,33 +278,28 @@ export function conversationOutline(topic: Topic): Array<OutlineLesson> {
     // They read fine in the stream and have nothing to list here.
     if (!source) continue
 
-    let lesson = lessons.at(-1)
-    if (lesson?.id !== message.lessonId) {
-      lesson = {
-        id: message.lessonId,
-        number:
-          topic.lessons.findIndex((candidate) => candidate.id === source.id) +
-          1,
-        title: source.title,
-        anchorId: lessonAnchorId(message.lessonId),
-        ...lessonProgress(source),
-        entries: [],
-      }
-      lessons.push(lesson)
-    }
+    const entries = byLesson.get(source.id) ?? []
+    byLesson.set(source.id, entries)
 
-    const point = message.pointId
-      ? source.points.find((candidate) => candidate.id === message.pointId)
-      : undefined
+    const pointIndex = message.pointId
+      ? source.points.findIndex((candidate) => candidate.id === message.pointId)
+      : -1
+    const point = pointIndex === -1 ? undefined : source.points[pointIndex]
 
-    if (point && !seenPoints.has(point.id)) {
-      seenPoints.add(point.id)
-      lesson.entries.push({
+    // The tutor is asked for ids unique within a lesson, so a point is only
+    // itself alongside the lesson it is in — both for "have we listed this
+    // already" and for the row's own id, which has to be unique in the legend.
+    const id = point ? `point-${source.id}-${point.id}` : ""
+
+    if (point && !seenPoints.has(id)) {
+      seenPoints.add(id)
+      entries.push({
         kind: "point",
-        id: `point-${point.id}`,
+        id,
         messageId: message.id,
         title: point.title,
         status: point.status,
+        position: pointIndex + 1,
       })
       continue
     }
@@ -254,7 +307,7 @@ export function conversationOutline(topic: Topic): Array<OutlineLesson> {
     // A detour has no point behind it, so its name is all it has. The tutor
     // supplies one whenever it answers off the queue.
     if (message.kind === "tangent" && message.label) {
-      lesson.entries.push({
+      entries.push({
         kind: "side",
         id: `side-${message.id}`,
         messageId: message.id,
@@ -263,7 +316,7 @@ export function conversationOutline(topic: Topic): Array<OutlineLesson> {
     }
   }
 
-  return lessons
+  return byLesson
 }
 
 /**

@@ -14,7 +14,7 @@ import { readLearningRecords } from "../../workspace/files.ts"
 import type { RollReason } from "../driver.ts"
 import { lessonTools } from "./lessons.ts"
 
-const tmp = mkdtempSync(join(tmpdir(), "hekastos-lessons-"))
+const tmp = mkdtempSync(join(tmpdir(), "faden-lessons-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 let counter = 0
@@ -59,6 +59,7 @@ function fixture() {
       getTurn: () => null,
       tagTurn: () => {},
       getTurnId: () => "trn_1",
+      fetchedUrls: () => new Set<string>(),
     }
   )
 

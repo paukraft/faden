@@ -1,16 +1,22 @@
 import type {
   Attachment,
   MessagePageResponse,
+  PassportResponse,
+  PagePreviewResponse,
   ModelListResponse,
+  ProfileResponse,
+  ProfileUpdateRequest,
   ProviderListResponse,
   ProviderModelsResponse,
+  ReasoningLevel,
+  TopicArchiveRequest,
   TopicDetailResponse,
   TopicListResponse,
   TopicSummary,
 } from "@workspace/contracts"
 
 /**
- * The Hekastos server: HTTP for reads, a socket for the live stream.
+ * The Faden server: HTTP for reads, a socket for the live stream.
  *
  * It runs on your own machine, so this is a plain origin rather than anything
  * deployed. Types come from `@workspace/contracts` — the same schemas the server
@@ -66,6 +72,35 @@ export const fetchTopic = (threadId: string) =>
 export const fetchModels = () => api<ModelListResponse>("/api/models")
 
 /**
+ * The Knowledge Passport: one per install, because it is one per person.
+ *
+ * Not scoped to a topic — that is the whole point of it. Every course reads it,
+ * so it is worth being able to see what they are all being told.
+ */
+export const fetchPassport = () => api<PassportResponse>("/api/passport")
+
+/** A hand edit. The tutor writes this file too; whoever wrote last wins. */
+export const savePassport = (markdown: string) =>
+  api<PassportResponse>("/api/passport", {
+    method: "PUT",
+    body: JSON.stringify({ markdown }),
+  })
+
+/**
+ * What the learner said about themselves: their name, and how they want the
+ * tutor to sound. Beside the Passport rather than in it — the tutor rewrites
+ * whole sections of that file, and these two are nobody's to rewrite but theirs.
+ */
+export const fetchProfile = () => api<ProfileResponse>("/api/profile")
+
+/** Both at once, because the screen holds both. A blank name clears it. */
+export const saveProfile = (profile: ProfileUpdateRequest) =>
+  api<ProfileResponse>("/api/profile", {
+    method: "PUT",
+    body: JSON.stringify(profile),
+  })
+
+/**
  * Everything Pi can talk to, signed in or not — unlike `/api/models`, which is
  * only what this machine can actually run. Connecting one is a conversation, so
  * that goes over the socket.
@@ -87,10 +122,28 @@ export const fetchMessages = (threadId: string, before?: number) =>
       (before === undefined ? "" : `&before=${before}`)
   )
 
-export const createTopic = (input: { title: string; goal?: string }) =>
+/**
+ * Starts a topic from what the learner wrote — their words, not a title. The
+ * tutor answers them and names the topic; nothing here picks either.
+ */
+export const createTopic = (input: {
+  intro: string
+  model?: string
+  reasoning?: ReasoningLevel
+}) =>
   api<TopicSummary>("/api/topics", {
     method: "POST",
     body: JSON.stringify(input),
+  })
+
+/**
+ * Puts a topic away, or takes it back out. Nothing is lost either way — the row
+ * comes back as the server now has it, which is how the lists learn about it.
+ */
+export const setTopicArchived = (threadId: string, archived: boolean) =>
+  api<TopicSummary>(`/api/topics/${threadId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ archived } satisfies TopicArchiveRequest),
   })
 
 /**
@@ -127,3 +180,27 @@ export const uploadAttachment = (
 export const attachmentUrl = (attachmentId: string) =>
   `${SERVER_ORIGIN}/api/attachments/${attachmentId}/content` +
   (TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : "")
+
+/**
+ * A cited host's icon, served from here rather than from the site.
+ *
+ * The server fetches each one once and keeps it, so reading a lesson does not
+ * announce itself to every publication the tutor quoted. 404 when the site has
+ * no icon — the pill falls back to a monogram.
+ */
+export const faviconUrl = (host: string) =>
+  `${SERVER_ORIGIN}/api/favicons/${encodeURIComponent(host)}` +
+  (TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : "")
+
+/**
+ * What a cited page says about itself, read from the page as the card opens.
+ *
+ * Through the server because a browser cannot read another origin's markup —
+ * and because a card that fetched its own picture would tell the publisher
+ * which lesson is on screen. Nothing is kept on either side; this is the page
+ * as it stands now.
+ */
+export const fetchPreview = (url: string, signal?: AbortSignal) =>
+  api<PagePreviewResponse>(`/api/previews/${encodeURIComponent(url)}`, {
+    ...(signal ? { signal } : {}),
+  })

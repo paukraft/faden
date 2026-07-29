@@ -67,9 +67,12 @@ export function lessonTools(
       "the learner sees: without it the course reads as an endless drip with " +
       "no shape, and with fabricated point lists it reads as a plan you have " +
       "already stopped following.\n\n" +
-      "Do this once the mission is agreed, and revise it whenever the course " +
-      "genuinely changes direction. Include the lessons already taught — this " +
-      "replaces the previous roadmap rather than appending to it.",
+      "Do this in your opening turn, from what the learner typed to start the " +
+      "topic, and teach the first point in that same turn — titles can be " +
+      "reset by calling this again, so they do not need agreeing first. " +
+      "Revise whenever the course genuinely changes direction, and include the " +
+      "lessons already taught: this replaces the previous roadmap rather than " +
+      "appending to it.",
     promptSnippet: "set_roadmap — lay out the course as lesson titles",
     parameters: SetRoadmapParams,
     execute: async (_id, params) => {
@@ -102,7 +105,13 @@ export function lessonTools(
       "tangible win, and a lesson they finish beats a lesson that covers more. " +
       "Teach any prerequisite inside the lesson that needs it rather than as a " +
       "separate stage, and give points explicit callbacks to what they already " +
-      "know.\n\n" +
+      "know. Open on whatever this subject needs the learner to be holding " +
+      "before the rest can land, rather than on the first interesting result.\n\n" +
+      "Write checks the lesson does not already answer. If the expected answer " +
+      "is a sentence in one of your points, it measures whether they were " +
+      "reading. What a real check looks like is this subject's business — ask " +
+      "what would be hard to get right without having understood the thing, " +
+      "and ask that.\n\n" +
       "Re-planning the same slug replaces it, so you can revise before starting.",
     promptSnippet: "create_lesson_plan — author the next lesson's point queue",
     parameters: CreateLessonPlanParams,

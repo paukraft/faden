@@ -40,3 +40,39 @@ function decimalsFor(value: number): number {
 export function formatNumber(value: number, decimals?: number): string {
   return formatter(decimals ?? decimalsFor(value)).format(value)
 }
+
+/**
+ * A whole cut into parts that add back up to it.
+ *
+ * Rounding each share on its own is the obvious way and it is wrong often
+ * enough to matter: a hundred split 62.5 / 37.5 rounds to 63 and 38, and a
+ * figure whose entire subject is that the parts account for the whole opens
+ * showing 101. It is the one number a learner is most likely to check by hand,
+ * and there is no reading of it other than "this is broken".
+ *
+ * So the shares are apportioned rather than rounded — every part gets its floor,
+ * and the units left over go to whoever was robbed most, which is how seats are
+ * handed out in a parliament and for the same reason. The result sums to
+ * `total` exactly, always.
+ *
+ * `shares` are relative, so `[0.625, 0.375]` and `[5, 3]` mean the same thing.
+ * Draw with the exact fractions and label with these.
+ */
+export function split(total: number, shares: number[]): number[] {
+  const weights = shares.map((share) => Math.max(0, share))
+  const sum = weights.reduce((running, share) => running + share, 0)
+  if (sum <= 0) return weights.map(() => 0)
+
+  const exact = weights.map((share) => (share / sum) * total)
+  const parts = exact.map(Math.floor)
+  let left = Math.round(total) - parts.reduce((running, part) => running + part, 0)
+
+  const owed = exact
+    .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+    .sort((a, b) => b.remainder - a.remainder)
+
+  for (let at = 0; left > 0; at++, left--) {
+    parts[owed[at % owed.length]!.index] += 1
+  }
+  return parts
+}

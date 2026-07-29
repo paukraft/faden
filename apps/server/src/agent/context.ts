@@ -2,11 +2,13 @@ import type { LessonPlan, Message, RoadmapEntry } from "@workspace/contracts"
 import type { Db } from "../db/index.ts"
 import { listArtifacts } from "../store/artifacts.ts"
 import { getLesson, listLessons } from "../store/lessons.ts"
-import { recentMessages } from "../store/messages.ts"
+import { hasAssistantTurn, recentMessages } from "../store/messages.ts"
+import { getPreferences } from "../store/preferences.ts"
 import { listCheckResults, listWatchItems } from "../store/teaching.ts"
 import { getThread } from "../store/threads.ts"
 import { getWorkspace } from "../store/workspaces.ts"
 import { extractSection, readWorkspace } from "../workspace/files.ts"
+import { readPassport } from "../workspace/passport.ts"
 
 /** How many recent turns are replayed verbatim into a fresh session. */
 export const VERBATIM_WINDOW = 24
@@ -17,13 +19,15 @@ export const RECORD_WINDOW = 6
 export interface BriefingOptions {
   verbatimWindow?: number
   recordWindow?: number
+  /** Where the topic directories live, and with them the Knowledge Passport. */
+  workspacesDir?: string
 }
 
 /**
  * How much briefing a token budget affords.
  *
- * Only the replayed parts scale. The structured spine — mission, preferences,
- * glossary, roadmap, watch-list, queue position — is what makes a rolled
+ * Only the replayed parts scale. The structured spine — Passport, mission,
+ * preferences, glossary, roadmap, watch-list, queue position — is what makes a rolled
  * session continuous rather than amnesiac, and it is small; cutting it to save
  * a few hundred tokens would trade the whole point of the design for nothing.
  * What gives is the verbatim tail and the older learning records, which are the
@@ -73,17 +77,63 @@ export function buildBriefing(
     recordLimit: options.recordWindow ?? RECORD_WINDOW,
   })
 
+  // The one turn where most of this briefing is empty and the standing advice
+  // ("you are mid-course", "deliver the point marked next") is simply untrue.
+  const opening = !hasAssistantTurn(db, threadId)
+
   const sections: string[] = []
 
   sections.push(
     [
       `# Teaching context: ${workspace.title}`,
       "",
-      "You are mid-course. This briefing is assembled from durable state, not " +
-        "from a summary of earlier conversation, so it is accurate even though " +
-        "the conversation above may be truncated.",
+      opening
+        ? "This topic has just been opened and you have not spoken yet. What " +
+          "the learner typed to start it is your brief: name the topic, set " +
+          "the roadmap from it, and teach the first point in this same turn. " +
+          "Ask nothing their message or the Passport already answers, and ask " +
+          "nothing at all before you have taught something."
+        : "You are mid-course. This briefing is assembled from durable state, " +
+          "not from a summary of earlier conversation, so it is accurate even " +
+          "though the conversation above may be truncated.",
+      "",
+      // Sessions are weeks apart and everything durable here is dated — a
+      // learning record's filename, a skill the Passport is vouching for. A
+      // tutor guessing at today's date dates all of it wrong.
+      `Today is ${new Date().toISOString().slice(0, 10)}.`,
     ].join("\n")
   )
+
+  // Ahead of even the Passport, and one line long: the Passport is what the
+  // tutor worked out about them, this is what they said about themselves, and
+  // the second is never a guess.
+  const { learnerName } = getPreferences(db)
+  if (learnerName) {
+    sections.push(
+      `## Who you are teaching\n\nThey are called ${learnerName} — their own ` +
+        `answer, not an inference, so use it. Sparingly: opening a session ` +
+        `after a gap, or catching their attention. A tutor that says your name ` +
+        `every paragraph is selling you something.`
+    )
+  }
+
+  // Ahead of the mission, because it outranks it: the Passport is the same
+  // person in every course they take, and a tutor that reads what to teach
+  // before reading who is in front of it gets the pacing wrong on turn one.
+  const passport = options.workspacesDir
+    ? readPassport(options.workspacesDir)
+    : null
+  if (passport) {
+    sections.push(
+      `## Knowledge Passport\n\nTrue of this learner in every subject, not ` +
+        `only this one. What it says about how they learn is settled — act on ` +
+        `it, and never ask back something it already answers; they said it ` +
+        `once and should not have to say it again. A dated skill is the one ` +
+        `exception: carried in from another course, so it is a lead to check ` +
+        `cheaply rather than a fact.\n\n` +
+        passport
+    )
+  }
 
   if (snapshot.mission) {
     sections.push(`## Mission\n\n${snapshot.mission}`)
@@ -127,7 +177,9 @@ export function buildBriefing(
   }
 
   sections.push(artifactState(db, threadId))
-  sections.push(roadmapState(workspace.roadmap, listLessons(db, workspace.id)))
+  sections.push(
+    roadmapState(workspace.roadmap, listLessons(db, workspace.id), opening)
+  )
   sections.push(lessonState(db, thread.currentLessonId, thread.pointerIndex))
 
   const recentScores = listCheckResults(db, threadId).slice(-8)
@@ -203,12 +255,21 @@ function artifactState(db: Db, threadId: string): string {
  * quietly re-deriving a different course, and it is the only thing that tells
  * the tutor a lesson has already been promised by title.
  */
-function roadmapState(roadmap: RoadmapEntry[], lessons: LessonPlan[]): string {
+function roadmapState(
+  roadmap: RoadmapEntry[],
+  lessons: LessonPlan[],
+  opening: boolean
+): string {
   if (roadmap.length === 0) {
     return (
-      "## Roadmap\n\nNot set. Once the mission is agreed, call `set_roadmap` " +
-      "with the whole course as lesson titles — the learner cannot see where " +
-      "this is going until you do."
+      "## Roadmap\n\nNot set. Call `set_roadmap` with the whole course as " +
+      "lesson titles — the learner cannot see where this is going until you " +
+      "do. " +
+      (opening
+        ? "Do it this turn, from what they typed, and teach the first point " +
+          "in the same turn: titles are revisable, so they do not need " +
+          "agreeing first."
+        : "Titles are revisable, so a roadmap you are unsure of beats none.")
     )
   }
 

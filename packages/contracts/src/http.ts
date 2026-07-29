@@ -8,7 +8,10 @@ import {
   Message,
   ReasoningLevel,
   RoadmapEntry,
+  Source,
   Thread,
+  TopicCategory,
+  TutorCharacter,
   WatchItem,
   Workspace,
 } from "./entities.ts"
@@ -28,6 +31,38 @@ export const WorkspaceListResponse = Type.Object({
   workspaces: Type.Array(Workspace),
 })
 export type WorkspaceListResponse = Static<typeof WorkspaceListResponse>
+
+/**
+ * The Knowledge Passport, whole. Null until something has been written to it —
+ * an empty Passport and an absent one are the same thing to a reader.
+ */
+export const PassportResponse = Type.Object({
+  markdown: Type.Union([Type.String(), Type.Null()]),
+})
+export type PassportResponse = Static<typeof PassportResponse>
+
+/**
+ * The learner's own two settings: what to call them, and how the tutor sounds.
+ *
+ * A singleton like the Passport and beside it on purpose — but written only
+ * from this screen. The Passport is what the tutor concluded about them and it
+ * rewrites whole sections of it; a name that could be rewritten that way is a
+ * name that goes missing.
+ */
+export const ProfileResponse = Type.Object({
+  /** Null while they have not said, which is the normal state. */
+  name: Type.Union([Type.String(), Type.Null()]),
+  character: TutorCharacter,
+})
+export type ProfileResponse = Static<typeof ProfileResponse>
+
+/** Both fields together: the screen holds both, and saves what it holds. */
+export const ProfileUpdateRequest = Type.Object({
+  /** Blank clears it — that is how a name is taken back. */
+  name: Type.String(),
+  character: TutorCharacter,
+})
+export type ProfileUpdateRequest = Static<typeof ProfileUpdateRequest>
 
 /** Everything needed to render a workspace's sidebar and progress state. */
 export const WorkspaceDetailResponse = Type.Object({
@@ -54,16 +89,36 @@ export const TopicSummary = Type.Object({
   id: Type.String(),
   workspaceId: Type.String(),
   title: Type.String(),
-  /** First line of MISSION.md's purpose section, if it has one. */
+  /** The tutor's line under the name. Null until it has named the topic. */
+  description: Type.Union([Type.String(), Type.Null()]),
+  /** The shelf it sits on — what the mark beside the name is drawn from. */
+  category: Type.Union([TopicCategory, Type.Null()]),
+  /**
+   * First line of MISSION.md's purpose section, if it has one — what stands
+   * under the name while there is no description.
+   */
   goal: Type.Union([Type.String(), Type.Null()]),
   /** 1-based position of the lesson in progress within the roadmap, or null. */
   lessonNumber: Type.Union([Type.Integer(), Type.Null()]),
   /** Roadmap length — the course's committed horizon, not points. */
   lessonCount: Type.Integer(),
+  /**
+   * Lessons with a record written. What tells a finished course from one that
+   * has not started: neither has a lesson in progress.
+   */
+  lessonsDone: Type.Integer(),
   pointsDone: Type.Integer(),
+  /** Set once the learner has put it away — see `Workspace.archivedAt`. */
+  archivedAt: Type.Union([Type.String(), Type.Null()]),
   updatedAt: Type.String(),
 })
 export type TopicSummary = Static<typeof TopicSummary>
+
+/** Putting a topic away, or taking it back out. */
+export const TopicArchiveRequest = Type.Object({
+  archived: Type.Boolean(),
+})
+export type TopicArchiveRequest = Static<typeof TopicArchiveRequest>
 
 export const TopicListResponse = Type.Object({
   topics: Type.Array(TopicSummary),
@@ -93,6 +148,8 @@ export const TopicDetailResponse = Type.Object({
   artifacts: Type.Array(ArtifactWithVersions),
   /** Which turn shows which artifact — how the panel resolves what to dock. */
   showings: Type.Array(ArtifactShowing),
+  /** Pages the tutor cited, in the order each turn named them. */
+  sources: Type.Array(Source),
   watchItems: Type.Array(WatchItem),
 })
 export type TopicDetailResponse = Static<typeof TopicDetailResponse>
@@ -103,9 +160,14 @@ export type TopicDetailResponse = Static<typeof TopicDetailResponse>
  * assemble them by hand is how the system had no "new topic" button at all.
  */
 export const CreateTopicRequest = Type.Object({
-  title: Type.String(),
-  /** Why they want it. Seeds MISSION.md; the tutor takes it from there. */
-  goal: Type.Optional(Type.String()),
+  /**
+   * What they want to learn, in their own words — the first thing said in the
+   * conversation, not a title. The tutor names the topic from it.
+   */
+  intro: Type.String(),
+  /** What the opening turn runs on. The thread remembers it from there. */
+  model: Type.Optional(Type.String({ description: "`provider/id`" })),
+  reasoning: Type.Optional(ReasoningLevel),
 })
 export type CreateTopicRequest = Static<typeof CreateTopicRequest>
 
@@ -179,6 +241,27 @@ export const MessagePageResponse = Type.Object({
   lastSeq: Type.Integer(),
 })
 export type MessagePageResponse = Static<typeof MessagePageResponse>
+
+/**
+ * What a cited page says about itself, for the card its pill opens.
+ *
+ * Fetched from the page on demand and stored nowhere: an article's title is
+ * what the site is publishing now, and a copy kept here would be a second
+ * answer that quietly goes stale. Every field is optional because most of the
+ * web fills in some of them.
+ *
+ * Words only. `og:image` is a banner made for a social feed — it is the
+ * publication's logo as often as it is anything about the page, it arrives
+ * broken often enough to matter, and it costs a second request to say nothing
+ * the title did not.
+ */
+export const PagePreviewResponse = Type.Object({
+  title: Type.Union([Type.String(), Type.Null()]),
+  description: Type.Union([Type.String(), Type.Null()]),
+  /** `og:site_name` — the publication, as it calls itself. */
+  siteName: Type.Union([Type.String(), Type.Null()]),
+})
+export type PagePreviewResponse = Static<typeof PagePreviewResponse>
 
 export const ArtifactDetailResponse = Type.Object({
   artifact: Artifact,

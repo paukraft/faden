@@ -19,18 +19,40 @@ export interface ExistingArtifact {
   note: string | null
 }
 
+/** A module the tutor wrote for itself, to be imported by more than one artifact. */
+export interface SharedModule {
+  /** `_shared/<name>.tsx`, without the extension. */
+  name: string
+  /** Absolute path, since nothing here is reachable relatively. */
+  file: string
+  /** First line of the file's doc comment, when it has one. */
+  note: string | null
+}
+
 export interface ArtifactSurvey {
   appDir: string
   kitDir: string
   agentsFile: string
+  /** Everything this installation has published. */
   artifacts: ExistingArtifact[]
-  /** Names exported from the shared kit. */
-  kit: string[]
+  /** The reference set that ships with Faden, under a reserved topic name. */
+  examples: ExistingArtifact[]
+  instanceDir: string
+  /** `src/instance/_shared` — the tutor's own components, across topics. */
+  sharedDir: string
+  shared: SharedModule[]
+  /** The same, per topic: `src/instance/<topic>/_shared`. */
+  topicShared: Record<string, SharedModule[]>
+  /** Names exported from the shared kit, grouped by the module they live in. */
+  kit: Record<string, string[]>
   /** Importable as `@workspace/ui/components/<name>`. */
   components: string[]
   /** Icon packages installed in the app, in the order to reach for them. */
   icons: string[]
 }
+
+/** The directory shared components live in, in both trees that have one. */
+export const SHARED_DIR = "_shared"
 
 const dirsIn = (dir: string): string[] => {
   try {
@@ -74,24 +96,40 @@ function firstDocLine(file: string): string | null {
   return line ?? null
 }
 
-/** Value exports of the kit's barrel — `export type` names are not usable here. */
-function kitExports(kitDir: string): string[] {
+/**
+ * Value exports of the kit's barrel, grouped by the module they come from —
+ * `export type` names are not usable here.
+ *
+ * Grouped rather than flattened because the grouping is the advice. One
+ * alphabetical run of thirty names says the kit is a bag of functions, and an
+ * agent reading it takes what it recognises: the names it recognises are
+ * `arrow` and `cart`, so every artifact comes out as a mechanics diagram
+ * whatever it was meant to teach. Split by module, the same list says there is
+ * a frame, a set of marks, a plotting surface and — separately, and last — a
+ * small cast of physical objects, which is a truer picture of what is available
+ * for a subject with no scene in it.
+ */
+function kitExports(kitDir: string): Record<string, string[]> {
   let source: string
   try {
     source = readFileSync(resolve(kitDir, "index.ts"), "utf8")
   } catch {
-    return []
+    return {}
   }
 
-  const names = new Set<string>()
-  for (const block of source.matchAll(/export\s*\{([\s\S]*?)\}/g)) {
-    for (const entry of block[1]!.split(",")) {
-      const name = entry.trim()
-      if (!name || name.startsWith("type ")) continue
-      names.add(name.split(/\s+as\s+/)[0]!.trim())
-    }
+  const groups: Record<string, string[]> = {}
+  const pattern = /export\s*\{([\s\S]*?)\}\s*from\s*"\.\/([^"]+)"/g
+  for (const block of source.matchAll(pattern)) {
+    const module = block[2]!.replace(/\.(tsx?|ts)$/, "")
+    const names = block[1]!
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0 && !entry.startsWith("type "))
+      .map((entry) => entry.split(/\s+as\s+/)[0]!.trim())
+    if (names.length === 0) continue
+    groups[module] = [...(groups[module] ?? []), ...names].sort()
   }
-  return [...names].sort()
+  return groups
 }
 
 /**
@@ -122,35 +160,76 @@ function iconPackages(appDir: string): string[] {
     })
 }
 
-export function surveyArtifacts(artifactsSrcDir: string): ArtifactSurvey {
+/** The artifacts in one tree, `<topic>/<slug>/v<n>.tsx` deep. */
+function artifactsIn(treeDir: string): ExistingArtifact[] {
+  return dirsIn(treeDir)
+    .filter((topic) => topic !== SHARED_DIR)
+    .flatMap((topic) =>
+      dirsIn(resolve(treeDir, topic))
+        .filter((slug) => slug !== SHARED_DIR)
+        .flatMap((slug) => {
+          const dir = resolve(treeDir, topic, slug)
+          const versions = filesIn(dir)
+            .map((name) => /^v(\d+)\.tsx$/.exec(name)?.[1])
+            .flatMap((digits) => (digits ? [Number.parseInt(digits, 10)] : []))
+          if (versions.length === 0) return []
+
+          const latestVersion = Math.max(...versions)
+          return [
+            {
+              topic,
+              slug,
+              latestVersion,
+              note: firstDocLine(resolve(dir, `v${latestVersion}.tsx`)),
+            },
+          ]
+        })
+    )
+}
+
+/**
+ * What a `_shared` directory holds.
+ *
+ * Reported rather than left to be discovered: a component the tutor extracted
+ * last week is only worth extracting if the tutor writing this week's artifact
+ * is told it exists, and it will not go looking.
+ */
+function sharedIn(dir: string): SharedModule[] {
+  return filesIn(dir)
+    .filter((name) => /\.tsx?$/.test(name) && !name.endsWith(".d.ts"))
+    .map((name) => ({
+      name: name.replace(/\.tsx?$/, ""),
+      file: resolve(dir, name),
+      note: firstDocLine(resolve(dir, name)),
+    }))
+}
+
+export function surveyArtifacts(
+  artifactsSrcDir: string,
+  artifactsBaseDir: string
+): ArtifactSurvey {
   const appDir = resolve(artifactsSrcDir, "..", "..")
   const kitDir = resolve(appDir, "src", "kit")
+  const sharedDir = resolve(artifactsSrcDir, SHARED_DIR)
 
-  const artifacts = dirsIn(artifactsSrcDir).flatMap((topic) =>
-    dirsIn(resolve(artifactsSrcDir, topic)).flatMap((slug) => {
-      const dir = resolve(artifactsSrcDir, topic, slug)
-      const versions = filesIn(dir)
-        .map((name) => /^v(\d+)\.tsx$/.exec(name)?.[1])
-        .flatMap((digits) => (digits ? [Number.parseInt(digits, 10)] : []))
-      if (versions.length === 0) return []
+  const artifacts = artifactsIn(artifactsSrcDir)
 
-      const latestVersion = Math.max(...versions)
-      return [
-        {
-          topic,
-          slug,
-          latestVersion,
-          note: firstDocLine(resolve(dir, `v${latestVersion}.tsx`)),
-        },
-      ]
-    })
-  )
+  const topicShared: Record<string, SharedModule[]> = {}
+  for (const topic of dirsIn(artifactsSrcDir).filter((n) => n !== SHARED_DIR)) {
+    const modules = sharedIn(resolve(artifactsSrcDir, topic, SHARED_DIR))
+    if (modules.length > 0) topicShared[topic] = modules
+  }
 
   return {
     appDir,
     kitDir,
     agentsFile: resolve(appDir, "AGENTS.md"),
     artifacts,
+    examples: artifactsIn(artifactsBaseDir),
+    instanceDir: artifactsSrcDir,
+    sharedDir,
+    shared: sharedIn(sharedDir),
+    topicShared,
     kit: kitExports(kitDir),
     // The monorepo's shared components. Absent in a stripped-down checkout,
     // which is survivable — the section simply goes unmentioned.

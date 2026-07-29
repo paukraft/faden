@@ -3,6 +3,7 @@ import { createMathPlugin } from "@streamdown/math"
 import { Streamdown } from "streamdown"
 import type { StreamdownProps } from "streamdown"
 
+import { normalizeDisplayMath } from "@workspace/ui/lib/math"
 import { cn } from "@workspace/ui/lib/utils"
 
 // $...$ inline math — lesson content is formula-heavy, so single-dollar is worth
@@ -64,7 +65,7 @@ const components: StreamdownProps["components"] = {
   hr: () => <hr className="my-5 border-border" />,
 }
 
-export function Markdown({ className, ...props }: StreamdownProps) {
+export function Markdown({ className, children, ...props }: StreamdownProps) {
   return (
     <Streamdown
       className={cn(
@@ -78,6 +79,8 @@ export function Markdown({ className, ...props }: StreamdownProps) {
       lineNumbers={false}
       controls={{ code: { copy: false, download: false } }}
       {...props}
-    />
+    >
+      {children === undefined ? children : normalizeDisplayMath(children)}
+    </Streamdown>
   )
 }

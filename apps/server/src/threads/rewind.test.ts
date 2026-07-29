@@ -30,7 +30,7 @@ import { ThreadHub } from "./hub.ts"
 import { rewindThread } from "./rewind.ts"
 import { AssistantTurn, appendUserMessage } from "./turn.ts"
 
-const tmp = mkdtempSync(join(tmpdir(), "hekastos-rewind-"))
+const tmp = mkdtempSync(join(tmpdir(), "faden-rewind-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 let counter = 0

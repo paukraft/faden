@@ -25,7 +25,7 @@ try {
     db,
     hub: new ThreadHub(db),
     workspacesDir,
-    artifactsSrcDir: config.artifactsSrcDir,
+    artifactsBaseDir: config.artifactsBaseDir,
     artifactBaseUrl: `http://localhost:${config.artifactPort}`,
   })
 

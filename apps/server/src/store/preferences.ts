@@ -1,4 +1,9 @@
-import { REASONING_LEVELS, type ReasoningLevel } from "@workspace/contracts"
+import {
+  REASONING_LEVELS,
+  TUTOR_CHARACTERS,
+  type ReasoningLevel,
+  type TutorCharacter,
+} from "@workspace/contracts"
 import type { Db } from "../db/index.ts"
 import { transact } from "../db/index.ts"
 
@@ -6,9 +11,15 @@ import { transact } from "../db/index.ts"
  * The settings that are this app's rather than Pi's.
  *
  * Pi owns credentials — which accounts exist and whether they work. What this
- * app decides is which of them it will actually use, and what a turn runs on
- * when neither the message nor the thread has an opinion. Both are one row in
- * `preference`, read together because there is no case for reading one alone.
+ * app decides is which of them it will actually use, what a turn runs on when
+ * neither the message nor the thread has an opinion, and the two things the
+ * learner says about themselves rather than about a subject. All of it is rows
+ * in `preference`, read together because there is no case for reading one alone.
+ *
+ * What is *not* here is anything the tutor concluded: that is the Knowledge
+ * Passport, which the tutor rewrites section by section. These are the
+ * learner's own settings, and nothing but this screen ever writes them — which
+ * is the reason a name cannot go missing behind an `update_passport`.
  */
 export interface Preferences {
   /**
@@ -21,11 +32,24 @@ export interface Preferences {
   /** `provider/id` a turn falls back to, or null to use the built-in default. */
   defaultModel: string | null
   defaultReasoning: ReasoningLevel | null
+  /** What to call the learner, or null while they have not said. */
+  learnerName: string | null
+  /** How the tutor sounds. `standard` is the doctrine unaltered. */
+  character: TutorCharacter
 }
 
 const DISABLED = "providers.disabled"
 const MODEL = "model.default"
 const REASONING = "reasoning.default"
+const NAME = "learner.name"
+const CHARACTER = "tutor.character"
+
+/**
+ * A name ends up in a system prompt, so it is bounded before it gets there.
+ * Long enough for any name and a title with it; short enough that the field
+ * cannot become a second set of instructions.
+ */
+const MAX_NAME = 60
 
 export function getPreferences(db: Db): Preferences {
   const rows = db.prepare(`SELECT key, value FROM preference`).all() as {
@@ -35,6 +59,7 @@ export function getPreferences(db: Db): Preferences {
   const stored = new Map(rows.map((row) => [row.key, row.value]))
 
   const reasoning = stored.get(REASONING) as ReasoningLevel | undefined
+  const character = stored.get(CHARACTER) as TutorCharacter | undefined
   return {
     disabledProviders: parseIds(stored.get(DISABLED)),
     defaultModel: stored.get(MODEL) ?? null,
@@ -42,8 +67,37 @@ export function getPreferences(db: Db): Preferences {
     // reads as no preference rather than as a level nothing supports.
     defaultReasoning:
       reasoning && REASONING_LEVELS.includes(reasoning) ? reasoning : null,
+    learnerName: normalizeName(stored.get(NAME)),
+    character:
+      character && TUTOR_CHARACTERS.includes(character)
+        ? character
+        : "standard",
   }
 }
+
+/**
+ * What the learner is called, as they typed it.
+ *
+ * Blank is how the setting is removed rather than an error: clearing the field
+ * and saving is the obvious way to take a name back, and storing an empty one
+ * would put "their name is" in front of nothing in every briefing after it.
+ */
+export function setLearnerName(db: Db, name: string): string | null {
+  const normalized = normalizeName(name)
+  if (normalized) write(db, NAME, normalized)
+  else clear(db, NAME)
+  return normalized
+}
+
+export function setCharacter(db: Db, character: TutorCharacter): void {
+  // The default is the absence of a setting, not a stored value: it adds
+  // nothing to the prompt, and a row saying so would only be a row to keep true.
+  if (character === "standard") clear(db, CHARACTER)
+  else write(db, CHARACTER, character)
+}
+
+const normalizeName = (value: string | undefined): string | null =>
+  value?.trim().slice(0, MAX_NAME) || null
 
 /** Whether a `provider/id` spec belongs to a provider that is switched off. */
 export function isDisabled(preferences: Preferences, model: string): boolean {

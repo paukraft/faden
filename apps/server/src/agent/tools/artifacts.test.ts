@@ -17,7 +17,7 @@ import { ThreadHub } from "../../threads/hub.ts"
 import { AssistantTurn } from "../../threads/turn.ts"
 import { artifactTools } from "./artifacts.ts"
 
-const tmp = mkdtempSync(join(tmpdir(), "hekastos-artifacts-"))
+const tmp = mkdtempSync(join(tmpdir(), "faden-artifacts-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 let counter = 0
@@ -39,7 +39,9 @@ async function call(
     .join("")
 }
 
-function fixture(options: { artifactsSrcDir?: string } = {}) {
+function fixture(
+  options: { artifactsSrcDir?: string; artifactsBaseDir?: string } = {}
+) {
   const db = openDb(":memory:")
   const hub = new ThreadHub(db)
   // Workspace directory basename becomes the artifact topic namespace.
@@ -51,6 +53,8 @@ function fixture(options: { artifactsSrcDir?: string } = {}) {
     title: "Physics",
   })
   const artifactsSrcDir = options.artifactsSrcDir ?? join(tmp, `src-${counter}`)
+  const artifactsBaseDir =
+    options.artifactsBaseDir ?? join(tmp, `base-${counter}`)
   const topic = `physics-${counter}`
 
   const state: { turn: AssistantTurn | null; turnId: string | null } = {
@@ -59,12 +63,19 @@ function fixture(options: { artifactsSrcDir?: string } = {}) {
   }
 
   const tools = artifactTools(
-    { db, hub, artifactsSrcDir, artifactBaseUrl: "http://localhost:4819" },
+    {
+      db,
+      hub,
+      artifactsSrcDir,
+      artifactsBaseDir,
+      artifactBaseUrl: "http://localhost:4819",
+    },
     {
       threadId: thread.id,
       getTurn: () => state.turn,
       tagTurn: () => {},
       getTurnId: () => state.turnId,
+      fetchedUrls: () => new Set<string>(),
     }
   )
 
@@ -91,6 +102,7 @@ function fixture(options: { artifactsSrcDir?: string } = {}) {
     threadId: thread.id,
     topic,
     artifactsSrcDir,
+    artifactsBaseDir,
     writeSource,
     beginTurn,
     byName: (name: string) => tools.find((t) => t.name === name),
@@ -150,6 +162,30 @@ describe("register_artifact", () => {
       `http://localhost:4819/a/${f.topic}/wave-explorer/v1`
     )
     assert.equal(created[0]?.turnId, "trn_1")
+  })
+
+  it("refuses a version that breaks a rule the guide states", async () => {
+    const f = fixture()
+    f.beginTurn("trn_1")
+    f.writeSource(
+      "wave-explorer",
+      1,
+      `import { useState } from "react"
+export default function WaveExplorer() {
+  const [speed, setSpeed] = useState(0)
+  return <Slider label="Speed" value={speed} min={0} max={9} onChange={setSpeed} />
+}`
+    )
+
+    await assert.rejects(
+      call(f.byName("register_artifact"), {
+        slug: "wave-explorer",
+        version: 1,
+      }),
+      /own minimum/,
+      "a checkable rule must stop the version, not reach the learner"
+    )
+    assert.equal(getArtifactBySlug(f.db, f.threadId, "wave-explorer"), null)
   })
 
   it("versions across turns and binds each version to its turn", async () => {
@@ -350,7 +386,11 @@ describe("artifact_path", () => {
     const f = fixture({
       artifactsSrcDir: resolve(
         import.meta.dirname,
-        "../../../../artifacts/src/artifacts"
+        "../../../../artifacts/src/instance"
+      ),
+      artifactsBaseDir: resolve(
+        import.meta.dirname,
+        "../../../../artifacts/src/base"
       ),
     })
     const reply = await call(f.byName("artifact_path"), {
@@ -358,7 +398,19 @@ describe("artifact_path", () => {
       version: 1,
     })
 
-    assert.match(reply, /wave-explorer/, "existing artifacts are listed")
+    // The base tree, by shape: it ships with Faden, so it is there in a
+    // checkout that has taught nothing — which the instance tree is not, and
+    // asserting on that would be a test of what this machine has been taught.
+    assert.match(
+      reply,
+      /\n {2}[a-z0-9-]+\/v\d+\.tsx/,
+      "the reference set is listed"
+    )
+    assert.match(
+      reply,
+      /never write into that tree/,
+      "base is marked read-only"
+    )
     assert.match(reply, /Canvas/, "the kit's exports are listed")
     assert.match(reply, /tooltip/, "design-system components are listed")
   })

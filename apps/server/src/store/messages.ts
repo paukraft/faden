@@ -233,6 +233,20 @@ export function listMessages(
   return { messages, nextBefore }
 }
 
+/**
+ * Whether the tutor has ever spoken in this thread.
+ *
+ * The one thing that distinguishes an opening turn from every other, and it
+ * cannot be read off the verbatim window: that window is the tail, and a thread
+ * whose tail is all learner messages is not necessarily a new one.
+ */
+export function hasAssistantTurn(db: Db, threadId: string): boolean {
+  const row = db
+    .prepare(`SELECT 1 FROM message WHERE thread_id = ? AND role = 'assistant'`)
+    .get(threadId)
+  return row !== undefined
+}
+
 /** Most recent `limit` messages, oldest-first — the verbatim context window. */
 export function recentMessages(
   db: Db,

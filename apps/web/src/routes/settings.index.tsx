@@ -1,8 +1,10 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 
-/** Settings opens on the one that decides whether anything works at all. */
+import { SETTINGS_SECTIONS } from "@/components/settings/settings-shell"
+
+/** Settings opens on the first row of its own list, wherever that list moves. */
 export const Route = createFileRoute("/settings/")({
   beforeLoad: () => {
-    throw redirect({ to: "/settings/providers" })
+    throw redirect({ to: SETTINGS_SECTIONS[0].to })
   },
 })

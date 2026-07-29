@@ -1,4 +1,4 @@
-# Hekastos
+# Faden
 
 A tutor that runs a course. One learner, one topic, one conversation that lasts
 months.
@@ -24,8 +24,9 @@ a subscription or paste a key there and Pi stores it in its own `auth.json`,
 exactly as `/login` at a terminal would — so a machine already set up for `pi`
 arrives connected.
 
-Then press **+** and name a subject. The tutor asks what you're after before it
-teaches anything.
+Then press **+** and say what you want to learn, in as many words as you like.
+That is the first message of the conversation: the tutor answers it, names the
+topic itself, and asks what you're after before it teaches anything.
 
 For something to look at first:
 
@@ -43,13 +44,41 @@ Drive it without a UI:
 
 ```bash
 cd apps/server
-node src/cli/index.ts new-topic Physics
+node src/cli/index.ts new-topic "physics, from scratch, for the maths I never did"
 node src/cli/index.ts say <threadId> "ok lets continue"
 node src/cli/index.ts next <threadId>          # the learner pressed Next
 node src/cli/index.ts watch <threadId>         # stream events
 ```
 
 `node src/cli/index.ts` with no arguments lists everything.
+
+### From a phone on the same network
+
+All three servers already listen on every interface, so the only thing to set
+up is *which* address the app is built to talk to. It is the browser that
+resolves `VITE_SERVER_ORIGIN`, and on a phone `localhost` is the phone — so the
+two origins have to name this machine. `apps/web/.env.local`:
+
+```
+VITE_SERVER_ORIGIN=http://<your-machine>.local:4317
+VITE_ARTIFACTS_ORIGIN=http://<your-machine>.local:4819
+VITE_SERVER_TOKEN=<same as FADEN_TOKEN>
+```
+
+The Bonjour name (`scutil --get LocalHostName`) rather than the LAN IP, because
+it survives a new DHCP lease; a Tailscale `*.ts.net` name works the same way and
+reaches further. Both suffixes are in `allowedHosts` in the two Vite configs —
+Vite answers 403 to a `Host` header it was not told about.
+
+`apps/server/.env` carries the other half, loaded by `bun run dev`:
+
+```
+FADEN_HOST=0.0.0.0
+FADEN_TOKEN=<any random string>
+```
+
+The token is not optional: the server refuses a non-loopback bind without one,
+because reaching the API means reaching an agent with shell on this machine.
 
 ## Layout
 
@@ -62,10 +91,35 @@ node src/cli/index.ts watch <threadId>         # stream events
 | `packages/ui` | Shared shadcn components and the design system |
 
 A topic's prose — mission, notes, glossary, learning records — is a directory of
-markdown under `~/.hekastos/workspaces`, outside this repo. The tutor reads
+markdown under `~/.faden/workspaces`, outside this repo. The tutor reads
 and writes it with ordinary file tools, you can edit it by hand, and it outlives
 this app entirely. The database indexes the structured parts. Point an existing
 directory at a new thread with `new-workspace` if you already have one.
+
+## Faden and your instance
+
+What Faden is and what one installation has taught are kept apart, so a checkout
+can be published without carrying anyone's courses with it:
+
+| | |
+| --- | --- |
+| `apps/artifacts/src/kit` | components Faden ships — in git |
+| `apps/artifacts/src/base` | the reference artifacts, and the seeded example's figures — in git |
+| `apps/artifacts/src/instance` | every artifact the tutor writes here — **not** in git |
+| `~/.faden` | database, workspaces, Pi sessions — outside the repo entirely |
+
+The tutor may read `kit` and `base` and is told never to write to them, so a
+reset to stock Faden is `rm -rf apps/artifacts/src/instance ~/.faden`.
+
+Within its own tree it is asked to build itself a kit rather than a pile: a
+component two artifacts on a subject both want moves to
+`src/instance/<topic>/_shared/`, and one a second subject wants too moves to
+`src/instance/_shared/`, imported as `@shared/<name>`. Anything that has plainly
+outgrown that is promoted into `src/kit/` by hand — by you, since that is Faden.
+
+The instance tree lives inside the app rather than beside the database because
+an artifact outside the project root resolves neither its imports nor its
+Tailwind utilities; `.gitignore` is what keeps it out of the repository.
 
 ## How it holds together
 
@@ -154,12 +208,12 @@ this app's to revoke.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `HEKASTOS_MODEL` | `openai-codex/gpt-5.6-sol` | Starting choice. Anthropic refuses third-party apps on Max plan limits |
-| `HEKASTOS_DATA_DIR` | `~/.hekastos` | Database and Pi session storage |
-| `HEKASTOS_PORT` | `4317` | API + WebSocket |
-| `HEKASTOS_ARTIFACT_PORT` | `4819` | Artifacts app origin |
-| `HEKASTOS_HOST` | `127.0.0.1` | Non-loopback requires `HEKASTOS_TOKEN` |
-| `HEKASTOS_DRIVER` | — | `echo` to exercise the substrate without a model |
+| `FADEN_MODEL` | `openai-codex/gpt-5.6-sol` | Starting choice. Anthropic refuses third-party apps on Max plan limits |
+| `FADEN_DATA_DIR` | `~/.faden` | Database and Pi session storage |
+| `FADEN_PORT` | `4317` | API + WebSocket |
+| `FADEN_ARTIFACT_PORT` | `4819` | Artifacts app origin |
+| `FADEN_HOST` | `127.0.0.1` | Non-loopback requires `FADEN_TOKEN` |
+| `FADEN_DRIVER` | — | `echo` to exercise the substrate without a model |
 
 ## UI components
 

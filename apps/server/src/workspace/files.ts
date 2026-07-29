@@ -122,6 +122,24 @@ export function writeLearningRecord(
 }
 
 /**
+ * Puts the topic's name at the top of MISSION.md.
+ *
+ * The file is written before the topic has a name — its heading is whatever
+ * the learner typed to start it — and it is read by hand long after this app
+ * has stopped running, so it has to end up saying the same thing the app does.
+ */
+export function retitleMission(dir: string, title: string): void {
+  const file = resolve(dir, WORKSPACE_FILES.mission)
+  const mission = readIfPresent(file)
+  if (!mission) return
+
+  const retitled = /^#\s/m.test(mission)
+    ? mission.replace(/^#\s.*$/m, `# ${title}`)
+    : `# ${title}\n\n${mission}`
+  writeFileSync(file, retitled.trimEnd() + "\n", "utf8")
+}
+
+/**
  * The parts of NOTES.md and MISSION.md worth putting in front of the tutor every
  * single turn.
  *
@@ -135,19 +153,59 @@ export function extractSection(
 ): string | null {
   if (!markdown) return null
   const lines = markdown.split("\n")
+  const bounds = sectionBounds(lines, heading)
+  if (!bounds) return null
+
+  const text = lines
+    .slice(bounds.start + 1, bounds.end)
+    .join("\n")
+    .trim()
+  return text || null
+}
+
+/**
+ * Rewrites one section's body, leaving its heading and the rest of the file
+ * alone. Null when the heading is absent, so the caller can decide between
+ * appending the section and refusing.
+ */
+export function replaceSection(
+  markdown: string,
+  heading: RegExp,
+  body: string
+): string | null {
+  const lines = markdown.split("\n")
+  const bounds = sectionBounds(lines, heading)
+  if (!bounds) return null
+
+  return [
+    ...lines.slice(0, bounds.start + 1),
+    "",
+    body.trim(),
+    "",
+    ...lines.slice(bounds.end),
+  ]
+    .join("\n")
+    .trimEnd()
+}
+
+/** Where a section's heading sits and where the next one of its level starts. */
+function sectionBounds(
+  lines: string[],
+  heading: RegExp
+): { start: number; end: number } | null {
   const start = lines.findIndex(
     (line) => /^#{1,6}\s/.test(line) && heading.test(line)
   )
   if (start === -1) return null
 
   const level = (lines[start]?.match(/^#+/)?.[0] ?? "#").length
-  const body: string[] = []
-  for (const line of lines.slice(start + 1)) {
-    const match = line.match(/^#+/)
-    if (match && match[0].length <= level) break
-    body.push(line)
+  let end = lines.length
+  for (let index = start + 1; index < lines.length; index++) {
+    const match = lines[index]?.match(/^#+/)
+    if (match && match[0].length <= level) {
+      end = index
+      break
+    }
   }
-
-  const text = body.join("\n").trim()
-  return text || null
+  return { start, end }
 }

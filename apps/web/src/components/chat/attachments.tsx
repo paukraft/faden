@@ -20,11 +20,12 @@ export function formatSize(bytes: number): string {
 }
 
 function FileGlyph({ mimeType }: { mimeType: string }) {
-  const Icon = mimeType === "application/pdf"
-    ? FilePdfIcon
-    : mimeType.startsWith("text/")
-      ? FileTextIcon
-      : FileIcon
+  const Icon =
+    mimeType === "application/pdf"
+      ? FilePdfIcon
+      : mimeType.startsWith("text/")
+        ? FileTextIcon
+        : FileIcon
   return <Icon className="size-4 shrink-0 text-muted-foreground" />
 }
 
@@ -52,9 +53,7 @@ function FileChip({
     <>
       <FileGlyph mimeType={mimeType} />
       <span className="truncate">{name}</span>
-      <span className="shrink-0 text-muted-foreground">
-        {formatSize(size)}
-      </span>
+      <span className="shrink-0 text-muted-foreground">{formatSize(size)}</span>
     </>
   )
   const shell = cn(
