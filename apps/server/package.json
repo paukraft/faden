@@ -8,6 +8,7 @@
     "start": "node src/bin.ts",
     "cli": "node src/cli/index.ts",
     "seed": "node src/dev/seed.ts",
+    "backfill-usage": "node src/dev/backfillUsage.ts",
     "test": "node --test \"src/**/*.test.ts\"",
     "format": "prettier --write \"**/*.ts\"",
     "typecheck": "tsc --noEmit"

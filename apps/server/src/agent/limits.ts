@@ -11,14 +11,38 @@
  */
 
 /**
- * How much of a model's allowance one session may fill before it is replaced.
+ * How much of a model's allowance one session may fill before it is refused.
  *
  * The rest is headroom for the turn that trips the threshold: the reply, its
  * thinking, and whatever tools it runs all land *after* the check that would
- * have caught it. Sixty per cent leaves room for a turn that writes an
- * artifact, which is the most expensive thing the tutor does.
+ * have caught it.
+ *
+ * This is a *safety* number and nothing else — how much the model will take. On
+ * a model with an 8k ceiling it is the binding constraint; on one with a 272k
+ * window it is 163k, which the tutor should never come close to for reasons
+ * that have nothing to do with what fits. Those are `SESSION_TOKEN_TARGET`.
  */
 export const CONTEXT_BUDGET_FRACTION = 0.6
+
+/**
+ * How large a session is allowed to grow before it is rebuilt, in tokens.
+ *
+ * A cost number, deliberately separate from the one above, because "what the
+ * model can hold" and "what a conversation should cost" are different questions
+ * and the second is far smaller. Every call re-sends the whole session — around
+ * 2.4 calls a turn — so a session that has grown to 90k costs three times what
+ * the same teaching cost at 30k. The context window has no opinion about that.
+ *
+ * Rolling is what resets it, and rolling is cheap *here* specifically: the
+ * briefing is rebuilt from durable state rather than summarised, so the price
+ * of one is a single uncached read of it. Against a session that grows by about
+ * 2k a turn, that trade is worth making roughly every dozen turns — the fixed
+ * cost of the roll against a growth term that is quadratic in turns.
+ *
+ * Not lower, because each roll still costs that read, and because the briefing
+ * itself has to fit inside this with room to teach.
+ */
+export const SESSION_TOKEN_TARGET = 45_000
 
 /**
  * Assumed window for a model whose catalogue entry does not say.
@@ -45,6 +69,27 @@ export function sessionBudget(input: {
   const window = input.contextWindow || ASSUMED_CONTEXT_WINDOW
   const allowance = Math.min(window, input.ceiling ?? Number.POSITIVE_INFINITY)
   return Math.round(allowance * CONTEXT_BUDGET_FRACTION)
+}
+
+/**
+ * The size at which a session is actually replaced.
+ *
+ * The smaller of what the model will take and what a session should cost. They
+ * are separate numbers because they answer separate questions, and either can
+ * be the binding one: a model refused above 8k rolls on its ceiling long before
+ * cost is a consideration, and a 272k model rolls on cost having never been
+ * near its window.
+ *
+ * `sessionBudget` stays the number the *briefing* is sized against, because a
+ * briefing has to fit the model rather than the target — squeezing the replayed
+ * conversation to save tokens on a model with room to read it would be paying
+ * for the roll twice.
+ */
+export function sessionRollAt(input: {
+  contextWindow?: number
+  ceiling?: number
+}): number {
+  return Math.min(sessionBudget(input), SESSION_TOKEN_TARGET)
 }
 
 /** A refusal for size, and the numbers the provider named. */

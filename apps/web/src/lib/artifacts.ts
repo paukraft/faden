@@ -1,11 +1,16 @@
+import { originOn } from "@/lib/origin"
+
 import type { ThemeMode } from "@/hooks/use-theme-mode"
 
 /**
  * Artifacts are served by their own app on their own port, and embedded here as
  * a plain cross-origin iframe — see `apps/artifacts/vite.config.ts` for why.
+ * The host is whichever one this page was opened at; see `lib/origin`.
  */
-export const ARTIFACTS_ORIGIN =
-  import.meta.env.VITE_ARTIFACTS_ORIGIN ?? "http://localhost:4819"
+export const ARTIFACTS_ORIGIN = originOn(
+  4819,
+  import.meta.env.VITE_ARTIFACTS_ORIGIN
+)
 
 /**
  * The theme rides in on the URL so the artifact's first paint already matches;

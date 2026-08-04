@@ -4,7 +4,9 @@ import type {
   RoadmapEntry,
   TopicDetailResponse,
   TopicSummary,
+  TopicUsage,
 } from "@workspace/contracts"
+import { NO_TOPIC_USAGE } from "@workspace/contracts"
 import {
   existsSync,
   readFileSync,
@@ -25,6 +27,7 @@ import { listLessons } from "./lessons.ts"
 import { listSources } from "./sources.ts"
 import { listWatchItems } from "./teaching.ts"
 import { createThread, getThread, listThreads } from "./threads.ts"
+import { topicUsage, usageByThread } from "./usage.ts"
 import {
   createWorkspace,
   getWorkspace,
@@ -71,7 +74,15 @@ export function readGoal(dir: string): string | null {
   return line?.replace(/^[-*>\s]+/, "").trim() || null
 }
 
-function summarize(db: Db, threadId: string): TopicSummary | null {
+/**
+ * `usage` is passed in only by the list, which fetches every topic's totals in
+ * one query. On its own a summary looks up its own — a single row's worth.
+ */
+function summarize(
+  db: Db,
+  threadId: string,
+  usage?: TopicUsage
+): TopicSummary | null {
   const thread = getThread(db, threadId)
   if (!thread) return null
   const workspace = getWorkspace(db, thread.workspaceId)
@@ -109,6 +120,7 @@ function summarize(db: Db, threadId: string): TopicSummary | null {
     lessonsDone: done.length,
     pointsDone,
     archivedAt: workspace.archivedAt,
+    usage: usage ?? topicUsage(db, thread.id),
     updatedAt: thread.updatedAt,
   }
 }
@@ -133,9 +145,13 @@ export function setTopicArchived(
 
 /** Newest activity first, which is the order they are picked back up in. */
 export function listTopics(db: Db): TopicSummary[] {
+  const usage = usageByThread(db)
   return listWorkspaces(db)
     .flatMap((workspace) => listThreads(db, workspace.id).slice(0, 1))
-    .flatMap((thread) => summarize(db, thread.id) ?? [])
+    .flatMap(
+      (thread) =>
+        summarize(db, thread.id, usage.get(thread.id) ?? NO_TOPIC_USAGE) ?? []
+    )
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }
 

@@ -44,7 +44,7 @@ const ok = (text: string) => ({
 /**
  * The tools that turn teaching from a prose convention into state.
  *
- * The `/dev/learn` course worked, but everything structural about it lived in the
+ * The predecessor course worked, but everything structural about it lived in the
  * model's head: the queue position, the score table, the list of recurring slips.
  * That is what compaction kept eating. These tools move each of those into the
  * database, where a tangent cannot lose them.
@@ -120,16 +120,20 @@ export function teachingTools(
     name: TOOL_NAMES.nameTopic,
     label: "Name topic",
     description:
-      "Name this topic. Call it once, in your opening turn, before you ask " +
-      "anything.\n\n" +
-      "It is sitting under the sentence the learner typed to start it, which " +
-      "is a description and not a name. Replace that with what this course " +
-      "is about: two or three words, in their framing rather than a " +
-      "curriculum's, a line under it saying what the course is for, and the " +
-      "shelf it belongs on. Call it again later only if the course genuinely " +
-      "turns into a different subject.",
+      "Write the topic's card — its name, the line under it, and the shelf it " +
+      "is filed on. Call it in your opening turn, before you ask anything: it " +
+      "is sitting under the sentence the learner typed to start it, which is a " +
+      "description and not a name.\n\n" +
+      "Then call it again whenever the card has stopped matching the course. " +
+      "Not only when the subject changes — a name pitched at the wrong level, " +
+      "a line written before you knew what they were really after, a shelf " +
+      "chosen from one sentence, are each the card being wrong about a course " +
+      "that is still running. The current card is in your briefing.\n\n" +
+      "All three fields are written every time, so restate the ones you are " +
+      "keeping. Nothing is lost by a rewrite: the conversation, the records " +
+      "and the roadmap are untouched.",
     promptSnippet:
-      "name_topic — name and file the topic from what the learner asked for",
+      "name_topic — write or correct the topic's name, line and shelf",
     parameters: NameTopicParams,
     execute: async (_id, params) => {
       const title = params.title.trim()

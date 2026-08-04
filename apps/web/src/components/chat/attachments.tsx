@@ -9,6 +9,7 @@ import { isImageAttachment } from "@workspace/contracts"
 
 import type { PendingAttachment } from "@/hooks/use-attachments"
 import { attachmentUrl } from "@/lib/server"
+import { ImageLightbox } from "@workspace/ui/components/image-lightbox"
 import { cn } from "@workspace/ui/lib/utils"
 
 /** Rounded to something a person reads, not to bytes nobody counts. */
@@ -143,8 +144,8 @@ export function ComposerAttachments({
  * What a learner's message carried, in the transcript.
  *
  * Images are shown at a size worth reading: a photo of someone's working is the
- * message, and a thumbnail of it says nothing. Full size is one click away, for
- * the ones that need it.
+ * message, and a thumbnail of it says nothing. Full size is one click away, over
+ * the conversation rather than in place of it.
  */
 export function MessageAttachments({
   attachments,
@@ -157,19 +158,13 @@ export function MessageAttachments({
     <div className="mb-3 flex flex-wrap justify-end gap-2">
       {attachments.map((attachment) =>
         isImageAttachment(attachment) ? (
-          <a
+          <ImageLightbox
             key={attachment.id}
-            href={attachmentUrl(attachment.id)}
-            target="_blank"
-            rel="noreferrer"
+            src={attachmentUrl(attachment.id)}
+            alt={attachment.name}
             title={attachment.name}
-          >
-            <img
-              src={attachmentUrl(attachment.id)}
-              alt={attachment.name}
-              className="max-h-64 rounded-xl border border-border object-contain transition-colors hover:border-ring/50"
-            />
-          </a>
+            className="max-h-64 rounded-xl object-contain"
+          />
         ) : (
           <FileChip
             key={attachment.id}

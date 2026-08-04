@@ -9,7 +9,7 @@ import { resolve } from "node:path"
 
 /**
  * The workspace is a directory of markdown, in the layout that made irregular
- * multi-week sessions self-contained in `/dev/learn`:
+ * multi-week sessions self-contained in the predecessor course:
  *
  *   MISSION.md          why they are learning this, the roadmap, current status
  *   NOTES.md            pacing and style preferences, running observations

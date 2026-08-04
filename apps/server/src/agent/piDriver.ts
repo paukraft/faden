@@ -26,6 +26,12 @@ import {
   setPiSessionPath,
   setThreadModel,
 } from "../store/threads.ts"
+import {
+  NO_USAGE,
+  recordUsage,
+  usageSince,
+  type UsageDelta,
+} from "../store/usage.ts"
 import { getWorkspace } from "../store/workspaces.ts"
 import type { ThreadHub } from "../threads/hub.ts"
 import { isStalled, lastTurnPrompt } from "../threads/recovery.ts"
@@ -41,6 +47,7 @@ import {
   ASSUMED_CONTEXT_WINDOW,
   describeRefusal,
   sessionBudget,
+  sessionRollAt,
   tokenCeiling,
 } from "./limits.ts"
 
@@ -81,6 +88,15 @@ const ADVANCE_PROMPT =
  * released during it, at the cost of a handful of conditional GETs.
  */
 const CATALOGUE_REFRESH_MS = 6 * 60 * 60 * 1000
+
+/**
+ * Turns a session serves before the token target may replace it.
+ *
+ * Purely a guard against rolling on the briefing's own weight — see
+ * `#checkBudget`. In normal running a session is well past this before it is
+ * anywhere near the target.
+ */
+const MIN_TURNS_PER_SESSION = 3
 
 /** Long enough for a cold catalogue fetch, short enough to not stall a boot. */
 const CATALOGUE_FETCH_TIMEOUT_MS = 5_000
@@ -125,8 +141,10 @@ export interface PiDriverOptions {
   /**
    * Roll to a fresh Pi session once a session has run this many turns.
    *
-   * A backstop behind the token budget, for the stretch after a roll where Pi
-   * reports no usage yet — not the main trigger.
+   * A backstop behind the token target, for the stretch after a roll where Pi
+   * reports no usage yet — not the main trigger. Set near the number of turns
+   * the target itself works out to, so that a session which somehow never
+   * reports usage still costs what one is meant to.
    */
   maxTurnsPerSession?: number
 }
@@ -216,8 +234,10 @@ interface ThreadSession {
   reasoning: ReasoningLevel | undefined
   /** What the current model can hold at once, from the catalogue. */
   contextWindow: number
-  /** Tokens this session may reach before it is replaced. */
+  /** What this model affords the briefing — see `sessionBudget`. */
   budget: number
+  /** Tokens this session may reach before it is replaced. */
+  rollAt: number
   /**
    * Whether that model reads images.
    *
@@ -228,6 +248,13 @@ interface ThreadSession {
   acceptsImages: boolean
   /** Turns this Pi session has served. */
   turns: number
+  /**
+   * Usage as of the end of the last turn.
+   *
+   * Pi reports a session's totals cumulatively, so what one turn cost is the
+   * change across it. Held per session because a roll starts the counters over.
+   */
+  spent: UsageDelta
   /** Set when something decided this session should be replaced before the next
    * turn. Rolling happens between turns, never mid-stream. */
   pendingRoll: RollReason | null
@@ -297,7 +324,7 @@ export class PiDriver implements TurnDriver {
     this.#thinkingLevel = options.thinkingLevel
     this.#model = options.model
     this.#buildSystemPrompt = options.buildSystemPrompt
-    this.#maxTurnsPerSession = options.maxTurnsPerSession ?? 40
+    this.#maxTurnsPerSession = options.maxTurnsPerSession ?? 20
   }
 
   /** Shared with the HTTP layer, which lists what the learner can pick from. */
@@ -387,13 +414,17 @@ export class PiDriver implements TurnDriver {
     return { modelRuntime, model: resolved.model }
   }
 
-  /** This model's budget, against whatever ceiling it has taught us so far. */
-  #budgetFor(spec: string | undefined, contextWindow: number): number {
+  /** This model's limits, against whatever ceiling it has taught us so far. */
+  #limitsFor(
+    spec: string | undefined,
+    contextWindow: number
+  ): { budget: number; rollAt: number } {
     const ceiling = spec ? this.#ceilings.get(spec) : undefined
-    return sessionBudget({
+    const input = {
       contextWindow,
       ...(ceiling === undefined ? {} : { ceiling }),
-    })
+    }
+    return { budget: sessionBudget(input), rollAt: sessionRollAt(input) }
   }
 
   /**
@@ -406,10 +437,17 @@ export class PiDriver implements TurnDriver {
    */
   #checkBudget(entry: ThreadSession): void {
     if (entry.pendingRoll) return
+    // A session that trips the target on its opening turn would roll into a
+    // fresh session that trips it again — a roll before every turn, which is
+    // the one way this can cost more than it saves. It takes a briefing nearly
+    // the size of the target to happen, which is a misconfiguration rather than
+    // a state to handle gracefully, so this floor is what stops it becoming a
+    // loop rather than what makes it work.
+    if (entry.turns < MIN_TURNS_PER_SESSION) return
     // Null while Pi has nothing to estimate from, which is exactly the stretch
     // the turn counter covers.
     const tokens = entry.session.getContextUsage()?.tokens
-    if (typeof tokens === "number" && tokens >= entry.budget) {
+    if (typeof tokens === "number" && tokens >= entry.rollAt) {
       entry.pendingRoll = "budget"
     }
   }
@@ -553,7 +591,7 @@ export class PiDriver implements TurnDriver {
         // the new one will take. Re-checking here is what turns "it refused the
         // moment I picked it" into one roll and a briefing that fits.
         entry.contextWindow = model.contextWindow || ASSUMED_CONTEXT_WINDOW
-        entry.budget = this.#budgetFor(wanted, entry.contextWindow)
+        Object.assign(entry, this.#limitsFor(wanted, entry.contextWindow))
         this.#checkBudget(entry)
       }
     }
@@ -754,12 +792,12 @@ export class PiDriver implements TurnDriver {
     let created
     let readsImages = true
     let contextWindow = ASSUMED_CONTEXT_WINDOW
-    let budget = this.#budgetFor(modelSpec, contextWindow)
+    let limits = this.#limitsFor(modelSpec, contextWindow)
     try {
       const { modelRuntime, model } = await this.#resolveModel(modelSpec)
       readsImages = acceptsImages(model)
       contextWindow = model?.contextWindow || ASSUMED_CONTEXT_WINDOW
-      budget = this.#budgetFor(modelSpec, contextWindow)
+      limits = this.#limitsFor(modelSpec, contextWindow)
 
       // Rebuilt on every session start, so a rolled session begins knowing the
       // mission, the watch-list and the exact queue position — at whatever
@@ -769,7 +807,7 @@ export class PiDriver implements TurnDriver {
             cwd: workspace.dir,
             agentDir: getAgentDir(),
             systemPromptOverride: () =>
-              this.#buildSystemPrompt!(threadId, budget),
+              this.#buildSystemPrompt!(threadId, limits.budget),
           })
         : undefined
       if (resourceLoader) await resourceLoader.reload()
@@ -832,13 +870,14 @@ export class PiDriver implements TurnDriver {
       model: modelSpec,
       reasoning,
       contextWindow,
-      budget,
+      ...limits,
       acceptsImages: readsImages,
       turnId: null,
       running: false,
       failed: false,
       interrupted: false,
       turns: 0,
+      spent: NO_USAGE,
       pendingRoll: null,
     }
 
@@ -946,6 +985,12 @@ export class PiDriver implements TurnDriver {
       reason: outcome.reason,
     })
 
+    // Before `turnId` is cleared, so the spend lands on the turn that incurred
+    // it. Failures are recorded too: a turn that died to a provider error still
+    // paid for the tokens it sent, and a bill that only counts successes is the
+    // kind of accounting that hides the expensive problem.
+    this.#recordSpend(threadId, entry)
+
     entry.running = false
     entry.turnId = null
     entry.turns += 1
@@ -953,6 +998,36 @@ export class PiDriver implements TurnDriver {
     // Last, so it sees what the turn actually cost — a turn that wrote an
     // artifact can add more context than the ten before it.
     this.#checkBudget(entry)
+  }
+
+  /** What this turn added to the session's running total. */
+  #recordSpend(threadId: string, entry: ThreadSession): void {
+    let stats
+    try {
+      stats = entry.session.getSessionStats()
+    } catch {
+      return
+    }
+
+    const total: UsageDelta = {
+      input: stats.tokens.input,
+      output: stats.tokens.output,
+      cacheRead: stats.tokens.cacheRead,
+      cacheWrite: stats.tokens.cacheWrite,
+      cost: stats.cost,
+    }
+
+    recordUsage(this.#db, {
+      threadId,
+      turnId: entry.turnId,
+      agent: "tutor",
+      // What this session is set to, not what the thread remembers: a switch
+      // in the composer takes effect here first, and the bill should say which
+      // model actually answered.
+      model: entry.model ?? null,
+      usage: usageSince(entry.spent, total),
+    })
+    entry.spent = total
   }
 
   /**
@@ -977,7 +1052,7 @@ export class PiDriver implements TurnDriver {
       if (known === undefined || ceiling.limit < known) {
         this.#ceilings.set(entry.model, ceiling.limit)
       }
-      entry.budget = this.#budgetFor(entry.model, entry.contextWindow)
+      Object.assign(entry, this.#limitsFor(entry.model, entry.contextWindow))
     }
     entry.pendingRoll = "budget"
 

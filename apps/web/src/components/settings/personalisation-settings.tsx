@@ -2,6 +2,7 @@ import type { ProfileResponse, TutorCharacter } from "@workspace/contracts"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { fetchProfile, saveProfile } from "@/lib/server"
+import { Card } from "@workspace/ui/components/card"
 import { Input } from "@workspace/ui/components/input"
 import {
   Select,
@@ -134,7 +135,7 @@ export function PersonalisationSettings() {
       </header>
 
       {error ? (
-        <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-pretty text-destructive">
+        <p className="rounded-xl bg-destructive/10 p-3 text-sm text-pretty text-destructive">
           {error}
         </p>
       ) : null}
@@ -254,6 +255,10 @@ function Group({
  * Side by side while both can be read that way. Narrower, the pair would split
  * the row between a paragraph one word wide and a control with no room in it,
  * so the control drops under what it is labelled by instead.
+ *
+ * A fill and nothing else — the same surface the courses are cards on. The row
+ * is a different colour from the page it is on, which is the whole of what says
+ * it is a row; an edge round it as well would be saying it twice.
  */
 function Row({
   description,
@@ -263,11 +268,14 @@ function Row({
   children: React.ReactNode
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+    <Card
+      size="sm"
+      className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
+    >
       <p className="min-w-0 flex-1 text-xs text-pretty text-muted-foreground">
         {description}
       </p>
       <div className="shrink-0 sm:w-48">{children}</div>
-    </div>
+    </Card>
   )
 }

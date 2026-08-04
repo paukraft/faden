@@ -16,6 +16,7 @@ const prefixes = {
   turn: "trn",
   command: "cmd",
   attachment: "att",
+  usage: "usg",
 } as const
 
 export type IdKind = keyof typeof prefixes

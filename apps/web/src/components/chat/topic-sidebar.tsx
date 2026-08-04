@@ -29,6 +29,7 @@ import { Button } from "@workspace/ui/components/button"
 import { Input } from "@workspace/ui/components/input"
 import { Reveal } from "@workspace/ui/components/reveal"
 import { ScrollFade } from "@workspace/ui/components/scroll-fade"
+import { Skeleton } from "@workspace/ui/components/skeleton"
 import {
   Sidebar,
   SidebarTrigger,
@@ -43,6 +44,18 @@ import { cn } from "@workspace/ui/lib/utils"
  */
 const row =
   "transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] hover:bg-accent pointer-coarse:min-h-9"
+
+/**
+ * How a lesson row arrives.
+ *
+ * Every row of the lower half is written into a place that was already being
+ * held for it — the placeholder below drew the row before the title existed —
+ * so it has nowhere to travel from and nothing to do but resolve. Short, too:
+ * a slow fade on a word landing on top of the bar it replaces reads as the
+ * panel thinking about it.
+ */
+const settle =
+  "animate-in duration-150 ease-out fade-in motion-reduce:animate-none"
 
 /**
  * A titled run of rows.
@@ -450,8 +463,16 @@ function LessonRow({
   // follows, so the list has to hear about it changing.
   const [reading, setReading] = useState<HTMLElement | null>(null)
 
+  // Unfolds on the way in, not only on the way from one lesson to the next: on
+  // a topic just opened this row and its points arrive in the same commit, and
+  // a block of points at full height in the frame it appears is the panel
+  // popping rather than opening. One painted frame closed is all the tween
+  // needs to have somewhere to start from.
+  const [unfolded, setUnfolded] = useState(false)
+  useEffect(() => setUnfolded(isCurrent), [isCurrent])
+
   return (
-    <div className="flex flex-col">
+    <div className={cn("flex flex-col", settle)}>
       <button
         type="button"
         onClick={() => onNavigate(lesson.anchorId)}
@@ -478,7 +499,7 @@ function LessonRow({
       </button>
 
       {/* only the lesson you're reading unfolds */}
-      <Reveal open={isCurrent} className="ease-[cubic-bezier(0.23,1,0.32,1)]">
+      <Reveal open={unfolded} className="ease-[cubic-bezier(0.23,1,0.32,1)]">
         {/* A lesson that ran long — every aside, every question asked in the
             middle of it — would otherwise unfold to the height of the panel and
             push the lessons around it out of view, which is the one thing the
@@ -522,7 +543,7 @@ function AheadRow({
 }) {
   return (
     <div
-      className="flex h-7 items-center gap-2 rounded-lg px-2"
+      className={cn("flex h-7 items-center gap-2 rounded-lg px-2", settle)}
       title={lesson.summary ?? undefined}
     >
       <span className="w-3 shrink-0 text-xs font-medium text-muted-foreground/50 tabular-nums">
@@ -532,6 +553,134 @@ function AheadRow({
         {lesson.title}
       </span>
     </div>
+  )
+}
+
+/**
+ * Titles are words, and words are not all the same length. A single width down
+ * the whole list reads as a chart of something; these are the lengths lesson
+ * titles actually come in, cycled by lesson number so the run is the same every
+ * time the same course opens.
+ */
+const WAITING_WIDTHS = ["w-2/3", "w-1/2", "w-4/5", "w-7/12", "w-3/5"]
+
+/**
+ * A lesson the sidebar knows the place of but not yet the name of.
+ *
+ * Numbered, because the number is the half that was never in doubt — it is the
+ * row's position in a course whose length the list already knew. Only the title
+ * is waiting, and what waits for a word is the room the word will take.
+ */
+function WaitingRow({ number }: { number: number }) {
+  return (
+    <div className={cn("flex h-7 items-center gap-2 px-2", settle)}>
+      <span className="w-3 shrink-0 text-xs font-medium text-muted-foreground/50 tabular-nums">
+        {number}
+      </span>
+      <Skeleton
+        className={cn(
+          "h-2 rounded-full",
+          WAITING_WIDTHS[(number - 1) % WAITING_WIDTHS.length]
+        )}
+      />
+    </div>
+  )
+}
+
+/**
+ * The shape of the open topic, as the sidebar's own list already has it.
+ *
+ * Switching topics used to empty the lower half and fill it again: the page is
+ * remounted per thread, so the legend it publishes is gone for as long as the
+ * fetch takes, and both groups left and came back — a hole, then a blink. But
+ * the row that was just pressed says how long the course is and which lesson it
+ * is on, which is the whole of what those groups' *shape* is. Only the titles
+ * are actually being waited for, so only the titles wait.
+ *
+ * A guess, deliberately, and a cheap one to be wrong about: a lesson drafted but
+ * not begun counts here and in neither group, so a course caught between the two
+ * settles by a row when the real thing lands.
+ */
+function waitingLessons(summary: TopicSummary | undefined) {
+  if (!summary) return null
+
+  // The lesson in progress is covered too — it is the one being read.
+  const covered = summary.lessonNumber ?? summary.lessonsDone
+  const ahead = Math.max(0, summary.lessonCount - covered)
+
+  return covered + ahead > 0 ? { covered, ahead } : null
+}
+
+/**
+ * The open topic, seen from the side: what has been covered, and what is ahead.
+ *
+ * Both groups are the same two groups whether or not the topic has arrived —
+ * that is the point of them being here together rather than inline — so nothing
+ * in the panel moves on account of the fetch. Neither exists at all on a page
+ * that is not a topic: `legend` and `summary` are both absent there.
+ */
+function LessonLegend({
+  legend,
+  summary,
+  onNavigate,
+}: {
+  legend: Legend | undefined
+  /** The list's own row for the open topic — what the shape is drawn from. */
+  summary: TopicSummary | undefined
+  onNavigate: (anchorId: string) => void
+}) {
+  const covered = legend?.outline ?? []
+  const ahead = legend?.ahead ?? []
+  // A topic with neither is one still loading — or one so new the tutor has not
+  // drafted a roadmap for it, in which case there is nothing to hold room for
+  // either and the guess below comes back empty.
+  const waiting =
+    covered.length === 0 && ahead.length === 0 ? waitingLessons(summary) : null
+
+  return (
+    <>
+      {waiting?.covered ? (
+        <Group label="Covered">
+          {Array.from({ length: waiting.covered }, (_, index) => (
+            <WaitingRow key={index} number={index + 1} />
+          ))}
+        </Group>
+      ) : null}
+
+      {legend && covered.length > 0 ? (
+        <Group label="Covered">
+          {covered.map((lesson) => (
+            <LessonRow
+              key={lesson.id}
+              lesson={lesson}
+              isCurrent={lesson.id === legend.activeLessonId}
+              activeEntryId={legend.activeEntryId}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </Group>
+      ) : null}
+
+      {waiting?.ahead ? (
+        <Group label="Ahead">
+          {Array.from({ length: waiting.ahead }, (_, index) => (
+            <WaitingRow key={index} number={waiting.covered + index + 1} />
+          ))}
+        </Group>
+      ) : null}
+
+      {legend && ahead.length > 0 ? (
+        <Group label="Ahead">
+          {ahead.map((lesson, index) => (
+            <AheadRow
+              key={lesson.slug}
+              lesson={lesson}
+              number={legend.aheadFrom + index}
+            />
+          ))}
+        </Group>
+      ) : null}
+    </>
   )
 }
 
@@ -629,34 +778,14 @@ export function TopicSidebar({
             onLeave={leaving}
           />
 
-          {legend && legend.outline.length > 0 ? (
-            <Group label="Covered">
-              {legend.outline.map((lesson) => (
-                <LessonRow
-                  key={lesson.id}
-                  lesson={lesson}
-                  isCurrent={lesson.id === legend.activeLessonId}
-                  activeEntryId={legend.activeEntryId}
-                  onNavigate={(anchorId) => {
-                    leaving()
-                    legend.onNavigate(anchorId)
-                  }}
-                />
-              ))}
-            </Group>
-          ) : null}
-
-          {legend && legend.ahead.length > 0 ? (
-            <Group label="Ahead">
-              {legend.ahead.map((lesson, index) => (
-                <AheadRow
-                  key={lesson.slug}
-                  lesson={lesson}
-                  number={legend.aheadFrom + index}
-                />
-              ))}
-            </Group>
-          ) : null}
+          <LessonLegend
+            legend={legend}
+            summary={topics.find((topic) => topic.id === activeTopicId)}
+            onNavigate={(anchorId) => {
+              leaving()
+              legend?.onNavigate(anchorId)
+            }}
+          />
         </div>
 
         {/* Below the scroll, because these are the rows that are never about

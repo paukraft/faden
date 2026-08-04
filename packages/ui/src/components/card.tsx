@@ -1,100 +1,71 @@
-import * as React from "react"
+import { mergeProps } from "@base-ui/react/merge-props"
+import { useRender } from "@base-ui/react/use-render"
+import { cva } from "class-variance-authority"
+import type { VariantProps } from "class-variance-authority"
 
 import { cn } from "@workspace/ui/lib/utils"
+
+/**
+ * A card is a fill and nothing else.
+ *
+ * No edge drawn round it and nothing lifting off the page: the card is a
+ * different surface from the page it is on, and that difference is the whole of
+ * what says it is a card. An outline would say it twice and a shadow would say
+ * it in a register the rest of the app never uses — the only things here that
+ * cast one are the things genuinely above the page, dialogs and sheets and the
+ * lifted composer.
+ *
+ * Two sizes, because that is what the app actually asks for: the larger one for
+ * a card that is a thing in its own right, the smaller for a card that is a row
+ * in a list of them. Radius travels with padding — a tight card wants a tighter
+ * corner — so the pair moves together rather than being set twice at each site.
+ *
+ * Surface only, no layout. Cards here hold a column, a centred row and a
+ * wrapping row in roughly equal measure, so the flex belongs to the caller.
+ */
+const cardVariants = cva("group/card bg-card", {
+  variants: {
+    size: {
+      default: "rounded-2xl p-4",
+      sm: "rounded-xl p-3",
+    },
+    /**
+     * Pointing at a card moves it a shade further off the page, and pressing it
+     * moves it under the finger. Transform as well as colour: the tint alone
+     * reads as a hover target, the give reads as a thing you can press.
+     */
+    interactive: {
+      true: "transition-[background-color,transform] duration-200 ease-out hover:bg-secondary active:scale-[0.995] motion-reduce:transition-none",
+      false: "",
+    },
+  },
+  defaultVariants: {
+    size: "default",
+    interactive: false,
+  },
+})
 
 function Card({
   className,
   size = "default",
+  interactive = false,
+  render,
   ...props
-}: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
-  return (
-    <div
-      data-slot="card"
-      data-size={size}
-      className={cn(
-        "group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-lg bg-card py-(--card-spacing) text-xs/relaxed text-card-foreground ring-1 ring-foreground/10 [--card-spacing:--spacing(4)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] *:[img:first-child]:rounded-t-lg *:[img:last-child]:rounded-b-lg",
-        className
-      )}
-      {...props}
-    />
-  )
+}: useRender.ComponentProps<"div"> & VariantProps<typeof cardVariants>) {
+  return useRender({
+    defaultTagName: "div",
+    props: mergeProps<"div">(
+      {
+        className: cn(cardVariants({ size, interactive }), className),
+      },
+      props
+    ),
+    render,
+    state: {
+      slot: "card",
+      size,
+    },
+  })
 }
 
-function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-header"
-      className={cn(
-        "group/card-header @container/card-header grid auto-rows-min items-start gap-1 rounded-t-lg px-(--card-spacing) has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] [.border-b]:pb-(--card-spacing)",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-title"
-      className={cn("font-heading text-sm font-medium", className)}
-      {...props}
-    />
-  )
-}
-
-function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-description"
-      className={cn("text-xs/relaxed text-muted-foreground", className)}
-      {...props}
-    />
-  )
-}
-
-function CardAction({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-action"
-      className={cn(
-        "col-start-2 row-span-2 row-start-1 self-start justify-self-end",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-content"
-      className={cn("px-(--card-spacing)", className)}
-      {...props}
-    />
-  )
-}
-
-function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-footer"
-      className={cn(
-        "flex items-center rounded-b-lg px-(--card-spacing) [.border-t]:pt-(--card-spacing)",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  Card,
-  CardHeader,
-  CardFooter,
-  CardTitle,
-  CardAction,
-  CardDescription,
-  CardContent,
-}
+export { Card, cardVariants }

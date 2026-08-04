@@ -10,8 +10,18 @@ import { getWorkspace } from "../store/workspaces.ts"
 import { extractSection, readWorkspace } from "../workspace/files.ts"
 import { readPassport } from "../workspace/passport.ts"
 
-/** How many recent turns are replayed verbatim into a fresh session. */
-export const VERBATIM_WINDOW = 24
+/**
+ * How many recent turns are replayed verbatim into a fresh session.
+ *
+ * Sized against how often a session is actually replaced, because this is the
+ * bulk of what a roll costs: at a token target that works out to somewhere
+ * around fifteen turns, replaying twenty-four of them means paying to restate
+ * an entire session that was itself replayed from the one before. Twelve
+ * carries the thread of the conversation across the seam, which is all this has
+ * to do — the durable spine above it is what carries the course, and
+ * `search_history` is what carries the rest.
+ */
+export const VERBATIM_WINDOW = 12
 
 /** How many learning records are summarised into the spine. */
 export const RECORD_WINDOW = 6
@@ -57,8 +67,8 @@ export function briefingScale(budgetTokens: number): BriefingOptions {
  * hoping the important parts survive — the briefing is rebuilt from *structured*
  * state that never degrades: the mission, the learner's stated preferences, the
  * glossary they own, the open watch-list, recent scores, and the exact queue
- * position. That is the same information the `/dev/learn` markdown files carried,
- * which is what made sessions weeks apart feel continuous.
+ * position. That is the same information the predecessor course's markdown
+ * files carried, which is what made sessions weeks apart feel continuous.
  *
  * Older conversation is not summarised at all. It stays queryable and the tutor
  * pulls back the specific exchange it needs with `search_history`.
@@ -132,6 +142,31 @@ export function buildBriefing(
         `exception: carried in from another course, so it is a lead to check ` +
         `cheaply rather than a fact.\n\n` +
         passport
+    )
+  }
+
+  // The card the learner picks this course out by, quoted back verbatim.
+  //
+  // It was written in the opening turn from one sentence, before anyone knew
+  // what the course would become — and a tutor that cannot see the card has no
+  // way of noticing it has stopped being true. Left out on the opening turn,
+  // where all of it is still a stand-in and the header already says to write it.
+  if (!opening) {
+    sections.push(
+      [
+        "## How this topic is filed",
+        "",
+        "What the learner sees in their list of courses, and at the head of " +
+          "this conversation:",
+        "",
+        `- **Name**: ${workspace.title}`,
+        `- **Line under it**: ${workspace.description || "— nothing written yet"}`,
+        `- **Shelf**: ${workspace.category ?? "— unfiled"}`,
+        "",
+        "Call `name_topic` again when any of the three has stopped describing " +
+          "the course this actually became. The goal shown beside them is " +
+          "MISSION.md's *Why*, which you keep true by editing the file.",
+      ].join("\n")
     )
   }
 

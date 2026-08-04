@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "@workspace/ui/components/alert-dialog"
 import { Button } from "@workspace/ui/components/button"
+import { Card } from "@workspace/ui/components/card"
 import { Input } from "@workspace/ui/components/input"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import { Switch } from "@workspace/ui/components/switch"
@@ -99,7 +100,10 @@ function ModelList({
       <div className="overflow-hidden">
         <div
           className={cn(
-            "mx-3 max-h-56 overflow-y-auto border-t border-border/60 py-1.5",
+            // The page's own colour rather than a rule across the card: a
+            // hairline would be the only drawn line on the screen, where a
+            // panel set into the card says the same thing in fill alone.
+            "mx-3 mb-3 max-h-56 overflow-y-auto rounded-lg bg-background px-2.5 py-1.5",
             // Lags the reveal slightly on the way in and leads it on the way
             // out, so the text is never legible against a half-open panel.
             "transition-opacity duration-150 ease-out motion-reduce:transition-none",
@@ -161,12 +165,12 @@ function ProviderRow({
   const openable = provider.modelCount > 0
 
   return (
-    <div className="rounded-xl border border-border bg-card">
+    <Card size="sm" className="p-0">
       {/* Name and buttons share a line while the buttons still leave the name
           somewhere to be read. Below that they take a line each — the same row,
           folded, rather than a name cropped to three letters so that a
           "Disconnect" nobody can reach the name of stays on the end of it. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
         {/* The name and what it offers open the list; the buttons beside them
             do their own thing. Splitting it this way is what lets the whole
             left half be the target without nesting controls. */}
@@ -301,7 +305,7 @@ function ProviderRow({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Card>
   )
 }
 
@@ -333,7 +337,11 @@ function Defaults({
     // that way. Narrower, the pair would split the row between a paragraph one
     // word wide and a picker with no room for a model's name, so the control
     // drops under what it is labelled by instead.
-    <section className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+    <Card
+      size="sm"
+      render={<section />}
+      className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
+    >
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-sm font-medium">Default model</span>
         <span className="text-xs text-pretty text-muted-foreground/70">
@@ -358,7 +366,7 @@ function Defaults({
           Nothing to run yet
         </span>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -377,7 +385,7 @@ function Group({
         {label}
         <span className="tabular-nums">{count}</span>
       </h2>
-      <div className="flex flex-col gap-1.5">{children}</div>
+      <div className="flex flex-col gap-2">{children}</div>
     </section>
   )
 }
@@ -454,7 +462,7 @@ export function ProviderSettings() {
       </header>
 
       {error ? (
-        <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-pretty text-destructive">
+        <p className="rounded-xl bg-destructive/10 p-3 text-sm text-pretty text-destructive">
           {error}
         </p>
       ) : null}
@@ -477,7 +485,7 @@ export function ProviderSettings() {
       </div>
 
       {!loaded ? (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           {[0, 1, 2, 3].map((row) => (
             <Skeleton key={row} className="h-14 rounded-xl" />
           ))}

@@ -11,7 +11,10 @@ import {
   Source,
   Thread,
   TopicCategory,
+  TopicUsage,
   TutorCharacter,
+  UsageByModel,
+  UsageDay,
   WatchItem,
   Workspace,
 } from "./entities.ts"
@@ -110,6 +113,8 @@ export const TopicSummary = Type.Object({
   pointsDone: Type.Integer(),
   /** Set once the learner has put it away — see `Workspace.archivedAt`. */
   archivedAt: Type.Union([Type.String(), Type.Null()]),
+  /** What it has cost so far, in the provider's own numbers. */
+  usage: TopicUsage,
   updatedAt: Type.String(),
 })
 export type TopicSummary = Static<typeof TopicSummary>
@@ -124,6 +129,26 @@ export const TopicListResponse = Type.Object({
   topics: Type.Array(TopicSummary),
 })
 export type TopicListResponse = Static<typeof TopicListResponse>
+
+/**
+ * The bill, from every angle the app can honestly give it.
+ *
+ * One call rather than four, because nothing here is useful on its own: a total
+ * with no span is not a rate, a day with no total is not a share, and the page
+ * that asks any of these questions asks all of them at once.
+ *
+ * Per topic is not here — the topic list already carries it, and a second copy
+ * that could disagree with the sidebar is worse than a join on the client.
+ */
+export const UsageReportResponse = Type.Object({
+  /** Every course added up, including finished and archived ones. */
+  total: TopicUsage,
+  /** Newest last. Only days something was spent — see `UsageDay`. */
+  days: Type.Array(UsageDay),
+  /** Heaviest first. */
+  models: Type.Array(UsageByModel),
+})
+export type UsageReportResponse = Static<typeof UsageReportResponse>
 
 /** An artifact with its versions, which is the only useful way to have one. */
 export const ArtifactWithVersions = Type.Object({

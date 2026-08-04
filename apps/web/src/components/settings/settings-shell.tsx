@@ -1,4 +1,8 @@
-import { PlugsConnectedIcon, UserIcon } from "@phosphor-icons/react"
+import {
+  PlugsConnectedIcon,
+  ReceiptIcon,
+  UserIcon,
+} from "@phosphor-icons/react"
 import type { ComponentType } from "react"
 import { Link } from "@tanstack/react-router"
 
@@ -23,6 +27,9 @@ export const SETTINGS_SECTIONS = [
     icon: UserIcon,
   },
   { to: "/settings/providers", label: "Providers", icon: PlugsConnectedIcon },
+  // Under the providers, because it is what they charged for — and last,
+  // because it is the only row here that changes nothing when you read it.
+  { to: "/settings/usage", label: "Usage", icon: ReceiptIcon },
 ] as const satisfies ReadonlyArray<{
   to: string
   label: string

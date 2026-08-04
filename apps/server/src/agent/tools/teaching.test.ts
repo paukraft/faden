@@ -248,6 +248,39 @@ describe("name_topic", () => {
     assert.match(mission, /## Why/)
   })
 
+  it("rewrites the card when called again mid-course", async () => {
+    const f = fixture()
+    const dir = getWorkspace(f.db, f.workspaceId)!.dir
+    writeFileSync(join(dir, "MISSION.md"), "# Orbits\n\n## Why\n\nBecause.\n")
+
+    await call(f.byName("name_topic"), {
+      title: "Orbits",
+      description: "Why satellites stay up.",
+      category: "science",
+    })
+    // Four lessons in, the course turned out to be the maths after all. The
+    // card was written from one sentence and this is it being corrected, not a
+    // new topic — so it replaces rather than accumulating a second name.
+    await call(f.byName("name_topic"), {
+      title: "Orbital mechanics",
+      description: "The maths of staying up, for the exam in March.",
+      category: "mathematics",
+    })
+
+    const workspace = getWorkspace(f.db, f.workspaceId)
+    assert.equal(workspace?.title, "Orbital mechanics")
+    assert.equal(
+      workspace?.description,
+      "The maths of staying up, for the exam in March."
+    )
+    assert.equal(workspace?.category, "mathematics")
+    assert.equal(getThread(f.db, f.threadId)?.title, "Orbital mechanics")
+
+    const mission = readFileSync(join(dir, "MISSION.md"), "utf8")
+    assert.match(mission, /^# Orbital mechanics\n/)
+    assert.doesNotMatch(mission, /# Orbits\n/)
+  })
+
   it("refuses a name with nothing in it", async () => {
     const f = fixture()
     await assert.rejects(

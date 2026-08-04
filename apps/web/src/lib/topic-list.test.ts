@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import type { TopicSummary } from "@workspace/contracts"
+import { NO_TOPIC_USAGE  } from "@workspace/contracts"
+import type {TopicSummary} from "@workspace/contracts";
 
 import { matchTopics, onTheGoTopics, recentTopics } from "./topic-list.ts"
 
@@ -16,6 +17,7 @@ function topic(partial: Partial<TopicSummary> & { id: string }): TopicSummary {
     lessonsDone: 0,
     pointsDone: 0,
     archivedAt: null,
+    usage: NO_TOPIC_USAGE,
     updatedAt: "2026-01-01T00:00:00.000Z",
     ...partial,
   }
@@ -85,20 +87,26 @@ describe("onTheGoTopics", () => {
     )
   })
 
-  it("keeps the open topic whatever state it is in", () => {
-    const filed = topic({ id: "b", archivedAt: "2026-03-01T00:00:00.000Z" })
-    assert.deepEqual(ids(onTheGoTopics([topic({ id: "a" }), filed], "b")), [
-      "a",
-      "b",
-    ])
+  it("keeps the open topic when it is only finished", () => {
     assert.deepEqual(ids(onTheGoTopics([topic({ id: "a" }), done("b")], "b")), [
       "a",
       "b",
     ])
   })
 
-  it("shows the shelf rather than nothing when none are on the go", () => {
+  it("leaves the open topic out once it is put away", () => {
+    const filed = topic({ id: "b", archivedAt: "2026-03-01T00:00:00.000Z" })
+    assert.deepEqual(ids(onTheGoTopics([topic({ id: "a" }), filed], "b")), ["a"])
+  })
+
+  it("shows the finished shelf rather than nothing when none are on the go", () => {
     assert.deepEqual(ids(onTheGoTopics([done("a"), done("b")])), ["a", "b"])
+  })
+
+  it("stays empty when every course has been put away", () => {
+    const filed = (id: string) =>
+      topic({ id, archivedAt: "2026-03-01T00:00:00.000Z" })
+    assert.deepEqual(ids(onTheGoTopics([filed("a"), filed("b")], "a")), [])
   })
 })
 

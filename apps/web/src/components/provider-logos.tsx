@@ -621,6 +621,10 @@ export const providerMark = (
  *
  * The monogram is the common case rather than the exception, so it is a real
  * tile rather than an apology for a missing image.
+ *
+ * A fill and nothing else, like every other surface here: the tile sits on a
+ * card, and the page's own colour under a mark is enough to say it is a tile —
+ * an edge drawn round it would be the only line on the screen.
  */
 export function ProviderAvatar({
   providerId,
@@ -636,7 +640,7 @@ export function ProviderAvatar({
   return (
     <span
       className={cn(
-        "flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background",
+        "flex size-8 shrink-0 items-center justify-center rounded-lg bg-background",
         className
       )}
     >

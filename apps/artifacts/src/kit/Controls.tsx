@@ -491,7 +491,6 @@ export function Slider({
         translate: `${stretch < 0 ? stretch : 0}px`,
       }}
     >
-
       <span
         aria-hidden
         className={cn(
@@ -676,9 +675,7 @@ export function Hold({
       >
         {label}
       </StripLabel>
-      {shown === null ? null : (
-        <StripValue active={held}>{shown}</StripValue>
-      )}
+      {shown === null ? null : <StripValue active={held}>{shown}</StripValue>}
     </button>
   )
 }
@@ -762,7 +759,7 @@ export function Press({
             // instant the animation ends and holds there until React unmounts
             // it — one frame of the strip lighting up again on its way out,
             // which reads as the button glitching rather than draining.
-            "animate-out duration-500 ease-out fade-out fill-mode-forwards"
+            "animate-out duration-500 ease-out fill-mode-forwards fade-out"
           )}
         />
       )}
@@ -906,9 +903,7 @@ export function Choice<T extends string>({
  * happen to be adjacent.
  */
 export function Row({ children }: { children: ReactNode }) {
-  return (
-    <div className="grid auto-cols-fr grid-flow-col gap-1">{children}</div>
-  )
+  return <div className="grid auto-cols-fr grid-flow-col gap-1">{children}</div>
 }
 
 /**
@@ -941,7 +936,13 @@ export function Controls({ children }: { children: ReactNode }) {
       {/* Long enough that reading down the column does not set off a trail of
           popups, short enough that a letter you stopped on answers at once. */}
       <TooltipProvider delay={350}>
-        <Card className="mt-3 gap-1 px-2 py-2" size="sm">
+        {/* The app's cards are a fill and nothing else, but a figure's controls
+            sit inside artwork rather than on a page, so this one draws its own
+            edge — the same one the rest of the kit draws. */}
+        <Card
+          size="sm"
+          className="mt-3 flex flex-col gap-1 rounded-lg px-2 py-2 ring-1 ring-foreground/10"
+        >
           {children}
         </Card>
       </TooltipProvider>

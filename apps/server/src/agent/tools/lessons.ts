@@ -39,10 +39,10 @@ const ok = (text: string) => ({
 /**
  * The lesson lifecycle: plan, deliver, write back.
  *
- * The write-back is what made `/dev/learn` work across weeks of irregular
- * sessions — a record of what was actually learned, with evidence, that the next
- * session starts from. Here it is a tool rather than a habit, so it cannot be
- * forgotten when a session ends abruptly.
+ * The write-back is what made the predecessor course work across weeks of
+ * irregular sessions — a record of what was actually learned, with evidence,
+ * that the next session starts from. Here it is a tool rather than a habit, so
+ * it cannot be forgotten when a session ends abruptly.
  */
 export function lessonTools(
   deps: LessonToolDeps,

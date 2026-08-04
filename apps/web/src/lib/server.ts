@@ -13,18 +13,21 @@ import type {
   TopicDetailResponse,
   TopicListResponse,
   TopicSummary,
+  UsageReportResponse,
 } from "@workspace/contracts"
+
+import { originOn } from "@/lib/origin"
 
 /**
  * The Faden server: HTTP for reads, a socket for the live stream.
  *
  * It runs on your own machine, so this is a plain origin rather than anything
- * deployed. Types come from `@workspace/contracts` — the same schemas the server
- * validates against — so a change to the wire format is a compile error here
- * rather than a blank panel at runtime.
+ * deployed — at whichever host this page was opened at; see `lib/origin`. Types
+ * come from `@workspace/contracts` — the same schemas the server validates
+ * against — so a change to the wire format is a compile error here rather than
+ * a blank panel at runtime.
  */
-export const SERVER_ORIGIN =
-  import.meta.env.VITE_SERVER_ORIGIN ?? "http://127.0.0.1:4317"
+export const SERVER_ORIGIN = originOn(4317, import.meta.env.VITE_SERVER_ORIGIN)
 
 /** Only needed when the server is bound off loopback. */
 const TOKEN = import.meta.env.VITE_SERVER_TOKEN ?? ""
@@ -70,6 +73,15 @@ export const fetchTopic = (threadId: string) =>
   api<TopicDetailResponse>(`/api/topics/${threadId}`)
 
 export const fetchModels = () => api<ModelListResponse>("/api/models")
+
+/**
+ * The bill: what was spent, when, and on which model.
+ *
+ * Not folded into the topic list, which already carries a per-course total.
+ * This is the same spend cut the ways a list of courses cannot cut it — by day
+ * and by model — and only one screen ever asks for it.
+ */
+export const fetchUsage = () => api<UsageReportResponse>("/api/usage")
 
 /**
  * The Knowledge Passport: one per install, because it is one per person.

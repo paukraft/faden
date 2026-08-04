@@ -83,7 +83,7 @@ function Ask({
               key={option.id}
               type="button"
               onClick={() => onAnswer(asking.promptId, option.id)}
-              className="flex flex-col rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-accent"
+              className="flex flex-col rounded-lg bg-background px-3 py-2 text-left transition-colors hover:bg-secondary"
             >
               <span className="text-xs font-medium">{option.label}</span>
               {option.description ? (
@@ -195,10 +195,10 @@ export function LoginDialog({
         {outcome ? (
           <div
             className={cn(
-              "flex items-start gap-2 rounded-lg border px-3 py-2 text-xs text-pretty",
+              "flex items-start gap-2 rounded-lg px-3 py-2 text-xs text-pretty",
               outcome.ok
-                ? "border-border bg-muted/40"
-                : "border-destructive/30 bg-destructive/5 text-destructive"
+                ? "bg-background"
+                : "bg-destructive/10 text-destructive"
             )}
           >
             {outcome.ok ? (
@@ -225,7 +225,7 @@ export function LoginDialog({
                 <p className="text-xs text-muted-foreground">
                   Enter this code on the sign-in page:
                 </p>
-                <div className="rounded-lg border border-border bg-muted/40 py-3 text-center font-mono text-lg font-semibold tracking-[0.2em] tabular-nums">
+                <div className="rounded-lg bg-background py-3 text-center font-mono text-lg font-semibold tracking-[0.2em] tabular-nums">
                   {device.userCode}
                 </div>
                 <OpenLink url={device.verificationUri}>

@@ -3,6 +3,7 @@ import { createMathPlugin } from "@streamdown/math"
 import { Streamdown } from "streamdown"
 import type { StreamdownProps } from "streamdown"
 
+import { MarkdownImage } from "@workspace/ui/components/image-lightbox"
 import { normalizeDisplayMath } from "@workspace/ui/lib/math"
 import { cn } from "@workspace/ui/lib/utils"
 
@@ -62,6 +63,10 @@ const components: StreamdownProps["components"] = {
       {children}
     </a>
   ),
+  img: ({ src, alt, title }) =>
+    typeof src === "string" ? (
+      <MarkdownImage src={src} alt={alt} title={title} />
+    ) : null,
   hr: () => <hr className="my-5 border-border" />,
 }
 
@@ -72,6 +77,10 @@ export function Markdown({ className, children, ...props }: StreamdownProps) {
         "text-[0.9375rem] leading-7",
         // display equations: own line, centered, a touch larger, scrollable when wide
         "[&_.katex-display]:my-5 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1 [&_.katex-display]:text-center [&_.katex-display]:text-[1.15em]",
+        // Streamdown emits one span per code line with no newline between them,
+        // and only makes them blocks when line numbers are on. Without this every
+        // block runs together on a single line — ASCII diagrams become unreadable.
+        "[&_[data-streamdown=code-block-body]_code>span]:block",
         className
       )}
       plugins={plugins}

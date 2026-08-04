@@ -1,7 +1,7 @@
 import type { TopicSummary } from "@workspace/contracts"
-import { ArrowRightIcon } from "@phosphor-icons/react"
+import { ArrowRightIcon, BooksIcon } from "@phosphor-icons/react"
 import { Link } from "@tanstack/react-router"
-import { Fragment, useCallback, useRef, useState } from "react"
+import { useCallback, useId, useRef } from "react"
 
 import { useShell } from "@/components/app-shell"
 import { StartTopic } from "@/components/chat/start-topic"
@@ -13,9 +13,20 @@ import { categoryIcon } from "@/lib/categories"
 import { topicLine } from "@/lib/learning"
 import type { ModelListResponse } from "@/lib/models"
 import { firstModel } from "@/lib/models"
-import { onTheGoTopics, recentTopics, VISIBLE_TOPICS } from "@/lib/topic-list"
+import { onTheGoTopics, recentTopics } from "@/lib/topic-list"
 import { progressLabel, relativeTime } from "@/lib/topic-store"
+import { Card } from "@workspace/ui/components/card"
 import { cn } from "@workspace/ui/lib/utils"
+
+/**
+ * How many courses "Carry on" is: the one being carried on, and two beside it.
+ *
+ * A number, not a page size — nothing here pages further. The cards are the
+ * size they are because each says why the course was started and how far in it
+ * is, and a screenful of that is a wall in front of the box below. Past the
+ * third, the rest are the library's business.
+ */
+const CARRY_ON = 3
 
 /**
  * Home: the courses on the go, and the sentence that starts another one.
@@ -46,19 +57,22 @@ export function Home({
     onNewTopic: useCallback(() => field.current?.focus(), []),
   })
 
-  // "Carry on" means the ones on the go, so the page shows the same handful the
-  // sidebar does rather than a card for every course ever started — at this
-  // size, a year of them is a wall between the reader and the box below it.
-  // A page at a time from there, same as the sidebar.
-  const [limit, setLimit] = useState(VISIBLE_TOPICS)
-  const onTheGo = onTheGoTopics(topics)
-  const carry = recentTopics(onTheGo, { limit })
-  // The last one touched, which is what most visits here are for. `at` rather
-  // than an index, because an install with nothing on the go is the one case
-  // this page exists to handle well.
-  const latest = carry.at(0)
-  const rest = carry.slice(1)
-  const more = onTheGo.length > carry.length
+  // "Carry on" means the ones on the go, and three of those: the cards here are
+  // bigger than the sidebar's rows on purpose, and a page of them at this size
+  // is a wall between the reader and the box below it. Nothing pages further
+  // from here either — past the third card, "the rest" stops being a length
+  // problem and becomes the library, which is one press away at the foot of the
+  // block.
+  const carry = recentTopics(onTheGoTopics(topics), { limit: CARRY_ON })
+  // Three courses are a lead and two under it: the one across the top is the
+  // last one touched, which is what most visits here are for. Two are a pair
+  // and take half the page each — one of two stretched over the other is the
+  // page inventing a difference between them. `at` rather than an index,
+  // because an install with nothing on the go is the one case this page exists
+  // to handle well.
+  const pair = carry.length === 2
+  const lead = pair ? undefined : carry.at(0)
+  const rest = pair ? carry : carry.slice(1)
 
   // Coming back from a topic, the tab is still named after it.
   useDocumentTitle(null)
@@ -97,43 +111,34 @@ export function Home({
             think.
           </p>
 
-          {latest ? (
+          {carry.length > 0 ? (
             <Section label="Carry on">
-              <TopicCard topic={latest} lead />
-              {rest.length > 0 ? (
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  {rest.map((topic, index) => (
-                    <TopicCard
-                      key={topic.id}
-                      topic={topic}
-                      // An odd one out takes the row rather than half of it.
-                      // The gap beside a lone card is the page saying a
-                      // course is missing from it, and this is the same card
-                      // either way — only the lead is set differently.
-                      wide={index === rest.length - 1 && rest.length % 2 === 1}
-                    />
-                  ))}
-                </div>
-              ) : null}
+              {lead ? <TopicCard topic={lead} lead /> : null}
+              {/* The grid is there for the link at the foot of it even where
+                  there is only the lead card above. */}
+              <div className={cn("grid gap-2 sm:grid-cols-2", lead && "mt-2")}>
+                {rest.map((topic, index) => (
+                  <TopicCard
+                    key={topic.id}
+                    topic={topic}
+                    // An odd one out takes the row rather than half of it. The
+                    // gap beside a lone card is the page saying a course is
+                    // missing from it, and this is the same card either way —
+                    // only the lead is set differently.
+                    wide={index === rest.length - 1 && rest.length % 2 === 1}
+                  />
+                ))}
 
-              {/* The rest are older, not gone. Same page-at-a-time as the
-                  sidebar, so the two lists never disagree about how much of the
-                  shelf they are showing. */}
-              {more ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLimit((current) => current + VISIBLE_TOPICS)
-                  }
-                  className="mt-3 text-xs font-medium text-muted-foreground/70 transition-colors duration-150 hover:text-foreground"
-                >
-                  Show more
-                </button>
-              ) : null}
+                {/* A row of its own under the courses: it is not one of them,
+                    and half a row beside one would say it was. */}
+                <AllTopicsRow count={topics.length} />
+              </div>
             </Section>
           ) : null}
 
-          <Section label={latest ? "Start something new" : "Start a topic"}>
+          <Section
+            label={carry.length > 0 ? "Start something new" : "Start a topic"}
+          >
             {/* The dialog's line, word for word — it is the one thing worth
                 saying here, which is that the box takes a paragraph. */}
             <p className="mb-3 max-w-lg text-sm text-muted-foreground">
@@ -168,10 +173,50 @@ export function Home({
             ) : null}
           </Section>
 
-          {latest ? <PassportRow topics={topics} /> : null}
+          {carry.length > 0 ? <PassportRow topics={topics} /> : null}
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * The way to every topic there is, at the foot of the three that are showing.
+ *
+ * The list above leaves things out on purpose — courses finished, courses put
+ * away, and now anything past the third — so the block ends with the place that
+ * leaves nothing out. Where the reader stops reading the list is where they
+ * find it.
+ *
+ * The courses' own fill and radius, taking a whole row and the height of one
+ * line: a card the size of the ones above it would be a course-shaped hole with
+ * no course in it — nothing to say about it, no thread to draw, and a count of
+ * another page where their progress goes.
+ */
+function AllTopicsRow({ count }: { count: number }) {
+  return (
+    <Card
+      interactive
+      render={<Link to="/topics" />}
+      className="flex items-center gap-3 sm:col-span-2"
+    >
+      <BooksIcon
+        aria-hidden
+        className="size-3.5 shrink-0 text-muted-foreground/70"
+      />
+      <p className="min-w-0 truncate text-sm font-semibold tracking-tight">
+        All topics
+      </p>
+      {/* Every topic, not the three above: the number is the reason to press
+          it, and it is the one thing this row can say that they cannot. */}
+      <p className="ml-auto shrink-0 text-xs font-medium text-muted-foreground/70 tabular-nums">
+        {count} {count === 1 ? "subject" : "subjects"}
+      </p>
+      <ArrowRightIcon
+        weight="bold"
+        className="size-3.5 shrink-0 text-muted-foreground/50 transition-[transform,color] duration-200 ease-out group-hover/card:translate-x-0.5 group-hover/card:text-foreground motion-reduce:transition-none"
+      />
+    </Card>
   )
 }
 
@@ -217,20 +262,16 @@ function TopicCard({
   const Mark = categoryIcon(topic.category)
 
   return (
-    <Link
-      to="/t/$threadId"
-      params={{ threadId: topic.id }}
+    <Card
+      interactive
+      render={<Link to="/t/$threadId" params={{ threadId: topic.id }} />}
       // A column with the readout pushed to the foot of it, because two cards
       // side by side are one card if their lines agree and two if they nearly
       // do — and a course with no sentence under its name is a shorter card
       // than the one beside it.
-      // A fill and nothing else: no edge drawn round it and nothing lifting off
-      // the page. The card is a different surface from the page it is on, which
-      // is the whole of what says it is a card, and pointing at one moves it a
-      // shade further.
       className={cn(
-        "group flex h-full flex-col rounded-2xl bg-card transition-[background-color,transform] duration-200 ease-out hover:bg-secondary active:scale-[0.995] motion-reduce:transition-none",
-        lead ? "p-4 sm:p-5" : "p-4",
+        "flex h-full flex-col",
+        lead && "sm:p-5",
         wide && "sm:col-span-2"
       )}
     >
@@ -270,7 +311,7 @@ function TopicCard({
 
         <ArrowRightIcon
           weight="bold"
-          className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/50 transition-[transform,color] duration-200 ease-out group-hover:translate-x-0.5 group-hover:text-foreground motion-reduce:transition-none"
+          className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/50 transition-[transform,color] duration-200 ease-out group-hover/card:translate-x-0.5 group-hover/card:text-foreground motion-reduce:transition-none"
         />
       </div>
 
@@ -280,9 +321,17 @@ function TopicCard({
           {progressLabel(topic)} · {relativeTime(topic.updatedAt)}
         </p>
       </div>
-    </Link>
+    </Card>
   )
 }
+
+/** Knot radius, knot centre to knot centre, and the width of the rule. */
+const KNOT_R = 3
+const KNOT_PITCH = 22
+const THREAD_W = 2
+
+/** Where along the thread a lesson's knot sits. */
+const knotX = (index: number) => KNOT_R + index * KNOT_PITCH
 
 /**
  * The course as a thread: one knot per lesson, taught ones behind, the one
@@ -293,13 +342,27 @@ function TopicCard({
  * of what can honestly be drawn, and a course with no roadmap yet draws
  * nothing rather than an empty bar.
  *
- * Short fixed spans rather than a thread stretched across the card: a rule the
- * width of the thing it is on, with one knot somewhere along it, is a slider —
- * and this is a readout nobody can drag.
+ * A short fixed length rather than a thread stretched across the card: a rule
+ * the width of the thing it is on, with one knot somewhere along it, is a
+ * slider — and this is a readout nobody can drag. Every knot the same size for
+ * the same reason: one drawn wider than its neighbours sits on the thread
+ * rather than in it, which is a bead on a wire, and a bead reads as lifted off
+ * the line and grabbable.
  *
  * Fills alone, one scale of ink from full to nearly gone. Nothing here is
  * outlined or hollow: an open knot is a stroke, and a stroke among a row of
- * filled dots is a different drawing tool showing up for one mark.
+ * filled dots is a different drawing tool showing up for one mark. The one
+ * being taught is the heaviest of them, but not the heaviest thing on the
+ * card — a readout is not what anyone is meant to look at first.
+ *
+ * One line with the knots on it, and the reason it is drawn rather than laid
+ * out: a rule butted against a circle meets it where the circle has no
+ * thickness left, so every join is a wedge of bare card and the thread reads as
+ * a row of loose dashes. The rule has to run behind the knots — but two
+ * translucent inks over each other are darker than either, so a rule simply
+ * passing under them would print a bar across every knot. So the knots are
+ * taken out of the rule with a mask, and each one laid into the gap it made:
+ * one pass of ink everywhere, and nothing overlapping anything.
  */
 function CourseThread({
   topic,
@@ -308,7 +371,13 @@ function CourseThread({
   topic: TopicSummary
   className?: string
 }) {
-  if (topic.lessonCount < 1) return null
+  // Ahead of the early return: the mask needs a name of its own, because there
+  // is more than one of these on the page and a shared one is one thread's
+  // knots cut out of another's rule.
+  const holes = useId()
+
+  const count = topic.lessonCount
+  if (count < 1) return null
 
   // Null while no lesson is in progress — which is the tutor still working out
   // what the course is, the gap between two lessons, or the course finished.
@@ -319,35 +388,77 @@ function CourseThread({
       ? topic.lessonsDone
       : -1
 
+  // The rule is in two runs meeting under the knot being taught, so that the
+  // thread behind it carries the same ink as the knots behind it. Where the
+  // course is finished or not yet started, one run is the whole thread and the
+  // other is nothing. They meet at a knot's centre, which the mask has taken
+  // out, so they never touch and the seam is never drawn.
+  const reached = Math.min(current, count - 1)
+  const ahead = Math.max(reached, 0)
+  const width = (count - 1) * KNOT_PITCH + KNOT_R * 2
+  const knots = Array.from({ length: count }, (_, index) => index)
+
   return (
-    <div aria-hidden className={cn("flex items-center", className)}>
-      {Array.from({ length: topic.lessonCount }, (_, index) => (
-        <Fragment key={index}>
-          {index > 0 ? (
-            <span
-              className={cn(
-                "h-0.5 w-4 rounded-full",
-                index <= current ? "bg-foreground/25" : "bg-foreground/10"
-              )}
-            />
-          ) : null}
-          {/* The one being taught is marked by being the heaviest knot and a
-              shade bigger, not by being the heaviest thing on the card. Full
-              ink here would outrank the title above it, and a progress readout
-              is not what anyone is meant to look at first. */}
-          <span
-            className={cn(
-              "shrink-0 rounded-full",
-              index === current
-                ? "size-2 bg-foreground/55"
-                : index < current
-                  ? "size-1.5 bg-foreground/30"
-                  : "size-1.5 bg-foreground/12"
-            )}
+    <svg
+      aria-hidden
+      viewBox={`0 0 ${width} ${KNOT_R * 2}`}
+      width={width}
+      height={KNOT_R * 2}
+      className={cn("block", className)}
+    >
+      <mask id={holes}>
+        <rect width={width} height={KNOT_R * 2} fill="white" />
+        {knots.map((index) => (
+          <circle
+            key={index}
+            cx={knotX(index)}
+            cy={KNOT_R}
+            r={KNOT_R}
+            fill="black"
           />
-        </Fragment>
+        ))}
+      </mask>
+      {/* Both runs end on a knot's centre rather than at the end of the row. A
+          knot is round and the rule is square, so a rule carried out to the
+          rim leaves its two corners standing outside the circle — a nub off the
+          end of the thread. Stopped at the centre, every end of it is a good
+          way inside a knot, and the mask takes it from there. */}
+      <g mask={`url(#${holes})`}>
+        {reached > 0 ? (
+          <rect
+            x={knotX(0)}
+            y={KNOT_R - THREAD_W / 2}
+            width={knotX(reached) - knotX(0)}
+            height={THREAD_W}
+            className="fill-foreground/30"
+          />
+        ) : null}
+        {ahead < count - 1 ? (
+          <rect
+            x={knotX(ahead)}
+            y={KNOT_R - THREAD_W / 2}
+            width={knotX(count - 1) - knotX(ahead)}
+            height={THREAD_W}
+            className="fill-foreground/12"
+          />
+        ) : null}
+      </g>
+      {knots.map((index) => (
+        <circle
+          key={index}
+          cx={knotX(index)}
+          cy={KNOT_R}
+          r={KNOT_R}
+          className={
+            index === current
+              ? "fill-foreground/55"
+              : index < current
+                ? "fill-foreground/30"
+                : "fill-foreground/12"
+          }
+        />
       ))}
-    </div>
+    </svg>
   )
 }
 

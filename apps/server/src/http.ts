@@ -33,6 +33,7 @@ import {
   setTopicArchived,
 } from "./store/topics.ts"
 import { createThread, getThread, listThreads } from "./store/threads.ts"
+import { usageReport } from "./store/usage.ts"
 import {
   createWorkspace,
   getWorkspace,
@@ -320,6 +321,14 @@ async function route(
       })
       return
     }
+  }
+
+  // The bill, whole. Read-only and asked for by one screen, so it goes over
+  // HTTP like the rest of the reads rather than being pushed down the socket at
+  // a page that is usually not open.
+  if (resource === "usage" && method === "GET") {
+    json(res, 200, usageReport(db))
+    return
   }
 
   if (resource === "topics") {

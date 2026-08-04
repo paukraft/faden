@@ -46,8 +46,8 @@ const SELECT = `SELECT id, dir, title, description, category, roadmap, archived_
 /**
  * A workspace is a directory of markdown — MISSION.md, NOTES.md,
  * learning-records/, lessons/ — exactly the layout that made irregular
- * multi-week sessions self-contained in `/dev/learn`. The directory stays the
- * source of truth for prose; this table only indexes it.
+ * multi-week sessions self-contained in the predecessor course. The directory
+ * stays the source of truth for prose; this table only indexes it.
  */
 export function createWorkspace(
   db: Db,

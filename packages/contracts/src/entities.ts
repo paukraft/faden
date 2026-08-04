@@ -2,7 +2,7 @@ import { Type, type Static } from "typebox"
 
 /**
  * What function an assistant turn served. Derived from the turn functions the
- * `/dev/learn` physics course actually used, not invented:
+ * predecessor physics course actually used, not invented:
  *
  * - `point`      one lesson point from the queue — the spine
  * - `tangent`    off-queue answer; must never move the pointer
@@ -532,3 +532,98 @@ export const WatchItem = Type.Object({
   createdAt: Type.String(),
 })
 export type WatchItem = Static<typeof WatchItem>
+
+/**
+ * Which agent spent it.
+ *
+ * `builder` is history: figures were briefly built by a second agent in a
+ * session of its own, and the rows it wrote are still in the log. Nothing
+ * writes it today — the tutor builds its own figures again — but the union
+ * keeps those rows readable and the per-agent split in the usage view honest
+ * about what it is showing.
+ */
+export const UsageAgent = Type.Union([
+  Type.Literal("tutor"),
+  Type.Literal("builder"),
+])
+export type UsageAgent = Static<typeof UsageAgent>
+
+/**
+ * What a topic has cost so far.
+ *
+ * Reported rather than estimated: every figure here is the provider's own
+ * count, which on a subscription that reports no price means a real zero
+ * against real tokens rather than a guess dressed up as a number.
+ *
+ * `cacheRead` is separate from `input` because they are priced about ten to one
+ * — a course whose prompt tokens are mostly cache reads is being served
+ * cheaply, and one whose reads have collapsed has a broken prefix and a bill to
+ * match. It is the most useful single diagnostic here, so it is not folded in.
+ */
+export const TopicUsage = Type.Object({
+  /** Dollars, as the provider priced it. */
+  cost: Type.Number(),
+  /** Prompt tokens billed at full rate. */
+  input: Type.Integer(),
+  output: Type.Integer(),
+  /** Prompt tokens served from the provider's cache. */
+  cacheRead: Type.Integer(),
+  /** How much of `cost` went on building figures rather than teaching. */
+  builderCost: Type.Number(),
+  /** Turns the tutor has served, so a cost per turn can be read off. */
+  turns: Type.Integer(),
+})
+export type TopicUsage = Static<typeof TopicUsage>
+
+/** A topic that has cost nothing yet, which every topic does to begin with. */
+export const NO_TOPIC_USAGE: TopicUsage = {
+  cost: 0,
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  builderCost: 0,
+  turns: 0,
+}
+
+/**
+ * What was spent on one day.
+ *
+ * Days rather than turns, because a rate needs a denominator anyone recognises:
+ * "what this costs me" is a question about weeks, and a list of turns is not an
+ * answer to it. Local to the machine the tutor runs on — this is a local app,
+ * and the day a lesson happened is the day the learner had, not UTC's.
+ *
+ * Only days with spend are sent. A course is taught in bursts, and a year of
+ * zeroes is a year of rows saying nothing; the gaps are the reader's to draw.
+ */
+export const UsageDay = Type.Object({
+  /** `YYYY-MM-DD`. */
+  date: Type.String(),
+  cost: Type.Number(),
+  input: Type.Integer(),
+  output: Type.Integer(),
+  cacheRead: Type.Integer(),
+  turns: Type.Integer(),
+})
+export type UsageDay = Static<typeof UsageDay>
+
+/**
+ * What one model has spent, across every course it taught.
+ *
+ * The most actionable split there is: what a course costs depends more on who
+ * taught it than on what it was about, and this app invites switching model
+ * mid-course from the composer. Two courses at the same length and wildly
+ * different bills are usually two models, and this is where that shows.
+ */
+export const UsageByModel = Type.Object({
+  /** `provider/id`, or null for spend recorded before models were kept. */
+  model: Type.Union([Type.String(), Type.Null()]),
+  /** The half of it that names who was paid. */
+  provider: Type.Union([Type.String(), Type.Null()]),
+  cost: Type.Number(),
+  input: Type.Integer(),
+  output: Type.Integer(),
+  cacheRead: Type.Integer(),
+  turns: Type.Integer(),
+})
+export type UsageByModel = Static<typeof UsageByModel>

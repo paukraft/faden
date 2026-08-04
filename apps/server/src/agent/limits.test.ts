@@ -3,7 +3,9 @@ import { describe, it } from "node:test"
 import {
   ASSUMED_CONTEXT_WINDOW,
   describeRefusal,
+  SESSION_TOKEN_TARGET,
   sessionBudget,
+  sessionRollAt,
   tokenCeiling,
 } from "./limits.ts"
 
@@ -101,5 +103,41 @@ describe("sessionBudget", () => {
       budget,
       sessionBudget({ contextWindow: ASSUMED_CONTEXT_WINDOW })
     )
+  })
+})
+
+describe("sessionRollAt", () => {
+  it("replaces a session on cost long before a roomy model is full", () => {
+    // The case this exists for: 272k of window, none of which is a reason to
+    // let a conversation grow to 163k and re-send it on every call.
+    const window = 272_000
+    assert.equal(sessionRollAt({ contextWindow: window }), SESSION_TOKEN_TARGET)
+    assert.ok(sessionRollAt({ contextWindow: window }) < sessionBudget({ contextWindow: window }))
+  })
+
+  it("obeys a plan meaner than the target", () => {
+    // 8k a request: rolling at 45k would mean never rolling, and every turn
+    // refused instead.
+    const input = { contextWindow: 131_072, ceiling: 8_000 }
+    assert.equal(sessionRollAt(input), sessionBudget(input))
+    assert.ok(sessionRollAt(input) < SESSION_TOKEN_TARGET)
+  })
+
+  it("never exceeds what the model will take", () => {
+    for (const contextWindow of [8_192, 32_000, 128_000, 272_000, 1_000_000]) {
+      assert.ok(
+        sessionRollAt({ contextWindow }) <= sessionBudget({ contextWindow }),
+        `window ${contextWindow}`
+      )
+    }
+  })
+
+  it("leaves a briefing room to teach in", () => {
+    // A target below what a briefing costs would roll the session on its own
+    // weight, every turn, for ever. The driver floors this with a minimum turn
+    // count, but the number itself should not need saving. 12k is what a
+    // briefing measured at the wider verbatim window it used to carry, so this
+    // is the conservative side of the real figure.
+    assert.ok(SESSION_TOKEN_TARGET >= 3 * 12_000)
   })
 })

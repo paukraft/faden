@@ -15,6 +15,7 @@ import { categoryIcon } from "@/lib/categories"
 import { topicLine } from "@/lib/learning"
 import { matchTopics } from "@/lib/topic-list"
 import { isComplete, progressLabel, relativeTime } from "@/lib/topic-store"
+import { Card } from "@workspace/ui/components/card"
 import { Input } from "@workspace/ui/components/input"
 import { cn } from "@workspace/ui/lib/utils"
 
@@ -208,7 +209,14 @@ function LibraryRow({
   }
 
   return (
-    <li className="group/row relative flex items-center gap-2 rounded-xl bg-card pr-2 transition-colors duration-150 hover:bg-secondary motion-reduce:transition-none">
+    // The card's own padding moves onto the link inside it, so that pressing
+    // anywhere on the row lands on the link rather than beside it.
+    <Card
+      size="sm"
+      interactive
+      render={<li />}
+      className="group/row relative flex items-center gap-2 p-0 pr-2"
+    >
       <Link
         to="/t/$threadId"
         params={{ threadId: topic.id }}
@@ -265,7 +273,7 @@ function LibraryRow({
           <TrashIcon className="size-4" />
         </RowAction>
       </div>
-    </li>
+    </Card>
   )
 }
 

@@ -304,4 +304,64 @@ export const migrations: { name: string; sql: string }[] = [
       ALTER TABLE workspace ADD COLUMN archived_at TEXT;
     `,
   },
+  {
+    name: "012-usage",
+    sql: /* sql */ `
+      -- What a turn cost, as the provider counted it.
+      --
+      -- Recorded because it was otherwise unknowable: Pi tracks tokens and cost
+      -- per session and this app read neither, so the only way to answer "what
+      -- does a course cost" was to parse Pi's session JSONL by hand. A number
+      -- nobody can see is a number nobody can manage.
+      --
+      -- A row per turn per agent rather than a running total on the thread: the
+      -- interesting questions are all breakdowns — which turns were expensive,
+      -- how much of a course went on building figures, what a roll actually
+      -- saved — and a counter answers none of them.
+      --
+      -- cache_read is kept apart from input because they are priced an order of
+      -- magnitude apart, and the ratio between them is the single most useful
+      -- diagnostic here: a session whose cache reads collapse has had its
+      -- prefix broken, and the bill says so long before anything else does.
+      CREATE TABLE usage (
+        id          TEXT PRIMARY KEY,
+        thread_id   TEXT NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+        -- Null for spend that belongs to the thread but not to any one turn.
+        turn_id     TEXT,
+        -- 'tutor' or 'builder'. Splitting them is the whole point of having
+        -- moved artifact building into a session of its own.
+        agent       TEXT NOT NULL,
+        input       INTEGER NOT NULL,
+        output      INTEGER NOT NULL,
+        cache_read  INTEGER NOT NULL,
+        cache_write INTEGER NOT NULL,
+        -- The provider's own figure, in dollars. Zero on a subscription that
+        -- reports none, which is honest: it is what was billed, not an estimate.
+        cost        REAL NOT NULL,
+        created_at  TEXT NOT NULL
+      );
+      CREATE INDEX usage_thread ON usage(thread_id);
+    `,
+  },
+  {
+    name: "013-usage-model",
+    sql: /* sql */ `
+      -- Which model spent it, as "provider/id".
+      --
+      -- The provider is the half that answers a question nobody could ask
+      -- before: what a course costs depends far more on who taught it than on
+      -- what it was about, and switching model mid-course is a thing this app
+      -- invites in the composer. Kept as the driver's own spec string rather
+      -- than split in two, because that string is what the picker sets, what
+      -- the thread remembers, and what a reader would recognise.
+      --
+      -- Null for rows written before this column existed, which is honest: they
+      -- were spent by something, and it is no longer knowable which.
+      ALTER TABLE usage ADD COLUMN model TEXT;
+
+      -- Reading by day is the other question this table now answers, and every
+      -- one of those queries is a range scan over a column with no index.
+      CREATE INDEX usage_created ON usage(created_at);
+    `,
+  },
 ]

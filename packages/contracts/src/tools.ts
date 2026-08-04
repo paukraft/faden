@@ -63,7 +63,9 @@ export const NameTopicParams = Type.Object({
       "this course is for — 'Why satellites stay up, without the maths " +
       "first'. It is read next to the name in a list and at the head of the " +
       "conversation, so write what makes this course theirs rather than what " +
-      "the subject is: the title has already said the subject.",
+      "the subject is: the title has already said the subject. Rewriting it " +
+      "later is normal — after four lessons you know what this course is for " +
+      "far better than the opening sentence did.",
   }),
   category: Type.Unsafe<TopicCategory>({
     ...TopicCategory,

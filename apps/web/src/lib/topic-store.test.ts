@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
+import { NO_TOPIC_USAGE } from "@workspace/contracts"
 import type {
   ArtifactShowing,
   ArtifactWithVersions,
@@ -92,6 +93,7 @@ function state(over: {
       lessonsDone: 0,
       pointsDone: 0,
       archivedAt: null,
+      usage: NO_TOPIC_USAGE,
       updatedAt: new Date().toISOString(),
     },
     thread: {
@@ -139,7 +141,7 @@ describe("point status", () => {
   it("reads the pointer rather than storing a status", () => {
     const topic = toTopic(state({ pointerIndex: 1 }))
     assert.deepEqual(
-      topic.lessons[0]!.points.map((point) => point.status),
+      topic.lessons[0].points.map((point) => point.status),
       ["done", "active", "upcoming"]
     )
   })
@@ -153,7 +155,7 @@ describe("point status", () => {
       })
     )
     assert.deepEqual(
-      topic.lessons[0]!.points.map((point) => point.status),
+      topic.lessons[0].points.map((point) => point.status),
       ["done", "done", "done"]
     )
   })
@@ -244,7 +246,7 @@ describe("artifacts", () => {
     )
 
     assert.equal(topic.messages.length, 1, "empty tool rounds are not messages")
-    assert.equal(topic.messages[0]!.artifact?.path, "physics/wave-explorer/v1")
+    assert.equal(topic.messages[0].artifact?.path, "physics/wave-explorer/v1")
   })
 
   it("resolves through the block the reader is on", () => {
@@ -600,6 +602,7 @@ describe("the progress label", () => {
     lessonsDone: 0,
     pointsDone: 0,
     archivedAt: null,
+    usage: NO_TOPIC_USAGE,
     updatedAt: "2026-07-01T00:00:00.000Z",
     ...over,
   })

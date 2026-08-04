@@ -12,7 +12,7 @@ import {
   clearWatchItem,
 } from "../store/teaching.ts"
 import { createThread, setPointer } from "../store/threads.ts"
-import { createWorkspace } from "../store/workspaces.ts"
+import { createWorkspace, setWorkspaceName } from "../store/workspaces.ts"
 import { ThreadHub } from "../threads/hub.ts"
 import { AssistantTurn, appendUserMessage } from "../threads/turn.ts"
 import {
@@ -176,6 +176,32 @@ describe("briefing", () => {
 
     assert.match(briefing, /You are mid-course/)
     assert.doesNotMatch(briefing, /you have not spoken yet/)
+  })
+
+  it("quotes back the card the topic is filed under", () => {
+    const f = fixture()
+    setWorkspaceName(f.db, f.workspaceId, {
+      title: "Orbital mechanics",
+      description: "Why satellites stay up, without the maths first.",
+      category: "science",
+    })
+    const turn = new AssistantTurn(f.db, f.hub, { threadId: f.threadId })
+    turn.tag({ kind: "point" })
+    turn.finish()
+    const briefing = buildBriefing(f.db, f.threadId)
+
+    // A card the tutor cannot see is a card it cannot notice has gone stale.
+    assert.match(briefing, /How this topic is filed/)
+    assert.match(briefing, /Why satellites stay up, without the maths first\./)
+    assert.match(briefing, /science/)
+    assert.match(briefing, /Call `name_topic` again/)
+  })
+
+  it("leaves the card out of the opening turn, where it is all stand-in", () => {
+    const f = fixture()
+    const briefing = buildBriefing(f.db, f.threadId)
+
+    assert.doesNotMatch(briefing, /How this topic is filed/)
   })
 
   it("carries the Knowledge Passport, ahead of the mission", () => {
@@ -393,9 +419,20 @@ describe("briefingScale", () => {
     const roomy = buildBriefing(f.db, f.threadId, briefingScale(78_000))
     const tight = buildBriefing(f.db, f.threadId, briefingScale(4_800))
 
-    // Smaller, but not by dropping what a rolled session cannot rebuild.
+    // Smaller, and smaller in the right place: what gives is the replayed
+    // tail, which `search_history` can fetch back, rather than the spine a
+    // rolled session has no other way to recover. Counted rather than measured
+    // against a ratio — the spine is a fixed cost, so its share of a briefing
+    // rises as the tail shortens, and a ratio would fail for the wrong reason
+    // the next time the window is tuned.
+    const exchanges = (briefing: string) =>
+      briefing.split("**Learner").length - 1
     assert.ok(
-      tight.length < roomy.length / 2,
+      exchanges(tight) < exchanges(roomy),
+      `tight replayed ${exchanges(tight)} exchanges against ${exchanges(roomy)}`
+    )
+    assert.ok(
+      tight.length < roomy.length,
       `tight briefing was ${tight.length} chars against ${roomy.length}`
     )
     for (const spine of [

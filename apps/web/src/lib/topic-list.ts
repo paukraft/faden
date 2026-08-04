@@ -10,7 +10,9 @@ import { isComplete } from "./topic-store.ts"
  * One rule, said once: the sidebar and the home page are what you are working
  * on, and everything else is somewhere you go looking. A course leaves "what
  * you are working on" two ways — you finished it, or you put it away — and
- * neither is a length problem, so neither is solved by showing more rows.
+ * neither is a length problem, so neither is solved by showing more rows. Put
+ * away is the harder of the two: it was asked for by name, so nothing here
+ * hands that row back.
  *
  * Length is its own problem and gets its own answer: the list shows a page of
  * what is on the go and pages further on request. What it never does is hand
@@ -24,24 +26,30 @@ export const VISIBLE_TOPICS = 8
 /**
  * The courses on the go.
  *
- * Finished and put away are both out, with one exception: the topic open on
- * screen stays on the list whatever state it is in. Reading a topic does not
- * touch it — only saying something does — so the course being read can be a
- * finished one, and a panel that leaves out the row for the page you are on is
- * a panel disagreeing with the window around it.
+ * Finished and put away are both out, and they are out for different reasons.
+ * Finishing is something that happened to a course; the reader never asked for
+ * the row to go, so the topic open on screen keeps its row whatever state it is
+ * in — reading a topic does not touch it, only saying something does, and a
+ * panel that leaves out the row for the page you are on is a panel disagreeing
+ * with the window around it.
+ *
+ * Putting a course away is the reader asking for exactly that row to go. So it
+ * goes, with no exception on top: not for the one being read, and not for a
+ * shelf where everything has been filed. A rule the list quietly undoes is a
+ * button that did nothing.
  */
 export function onTheGoTopics(
   topics: Array<TopicSummary>,
   activeTopicId?: string | undefined
 ): Array<TopicSummary> {
-  const onTheGo = topics.filter(
-    (topic) =>
-      topic.id === activeTopicId || (!isComplete(topic) && !topic.archivedAt)
+  const out = topics.filter((topic) => !topic.archivedAt)
+  const onTheGo = out.filter(
+    (topic) => topic.id === activeTopicId || !isComplete(topic)
   )
 
-  // Every course finished or filed is still a shelf worth seeing rather than an
-  // empty panel: the rule is there to shorten the list, not to deny there is one.
-  return onTheGo.length > 0 ? onTheGo : topics
+  // Every course finished is still a shelf worth seeing rather than an empty
+  // panel: that rule is there to shorten the list, not to deny there is one.
+  return onTheGo.length > 0 ? onTheGo : out
 }
 
 /**
