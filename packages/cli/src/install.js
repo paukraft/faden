@@ -63,12 +63,22 @@ export function pull(dir) {
  * program that is currently running is how you end up half-upgraded, and
  * whoever installed it knows whether that was npm, npx, or a package manager
  * with its own opinions.
+ *
+ * Published as `fadencli` rather than `faden`, which npm rejects as too close
+ * to names like `faker` and `sade`. The command is still `faden` — a package's
+ * bin name owes nothing to the name it ships under — so only the install line
+ * differs, and this is the one place the package name has to be spelled out.
  */
+export const PACKAGE = "fadencli"
+
 export async function latestLauncher({ timeoutMs = 3000 } = {}) {
   try {
-    const response = await fetch("https://registry.npmjs.org/faden/latest", {
-      signal: AbortSignal.timeout(timeoutMs),
-    })
+    const response = await fetch(
+      `https://registry.npmjs.org/${PACKAGE}/latest`,
+      {
+        signal: AbortSignal.timeout(timeoutMs),
+      }
+    )
     if (!response.ok) return null
     const { version } = await response.json()
     return typeof version === "string" ? version : null

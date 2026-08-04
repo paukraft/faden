@@ -1,13 +1,17 @@
-# faden
+# fadencli
 
 The launcher for [Faden](https://github.com/paukraft/faden) — a tutor that runs
 a course. One learner, one topic, one conversation that lasts months.
 
 ```bash
-npx faden
+npx fadencli
 ```
 
 Clones Faden to `~/.faden/app`, installs it, starts it, and opens the app.
+
+**The command is `faden`.** Only the package is `fadencli`, because npm holds
+`faden` back as too similar to names like `faker` and `sade` — so `npm i -g
+fadencli` still gives you `faden start`, and everything below is unchanged.
 
 |                                     |                                                   |
 | ----------------------------------- | ------------------------------------------------- |

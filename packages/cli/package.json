@@ -1,5 +1,5 @@
 {
-  "name": "faden",
+  "name": "fadencli",
   "version": "0.1.0",
   "type": "module",
   "description": "Install and run Faden — a tutor that runs a course.",

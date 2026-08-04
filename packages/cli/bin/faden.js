@@ -5,6 +5,7 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MIN_NODE, atLeast, findBun, has, nodeOk } from "../src/env.js"
 import {
+  PACKAGE,
   ensureCheckout,
   install,
   isInstalled,
@@ -38,7 +39,7 @@ const version = JSON.parse(
 
 const HELP = `faden ${version} — a tutor that runs a course
 
-  npx faden              install if needed, start, and open the app
+  npx ${PACKAGE}           install if needed, start, and open the app
   faden start [-f]       start in the background, or -f to stay in the foreground
   faden stop
   faden restart
@@ -140,7 +141,8 @@ async function reportLauncherVersion() {
   if (latest === null || !atLeast(latest, version) || latest === version) return
   console.log(
     `\nThe faden launcher itself is ${version}, and ${latest} is out.\n` +
-      `  npm i -g faden@latest    (or just keep using npx faden, which fetches it)`
+      `  npm i -g ${PACKAGE}@latest    ` +
+      `(or keep using npx ${PACKAGE}, which fetches it each time)`
   )
 }
 

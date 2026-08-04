@@ -12,10 +12,12 @@ context window.
 ## Running it
 
 ```bash
-npx faden
+npx fadencli
 ```
 
 That clones Faden to `~/.faden/app`, installs it, starts it, and opens the app.
+The command it installs is `faden`; the package is `fadencli` only because npm
+holds `faden` back as too close to names like `faker` and `sade`.
 Node 22.19 or newer and `git` are the requirements — the server runs TypeScript
 directly and opens its database with `node:sqlite`, and neither exists before
 that. Bun installs the workspace and is fetched automatically if you don't have
