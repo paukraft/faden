@@ -145,7 +145,7 @@ export function ModelPicker({
         <Select
           value={value.reasoning}
           onValueChange={(next) => {
-            if (next) onChange({ ...value, reasoning: next as ReasoningLevel })
+            if (next) onChange({ ...value, reasoning: next })
           }}
         >
           <SelectTrigger

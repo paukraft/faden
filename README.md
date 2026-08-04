@@ -3,14 +3,27 @@
 A tutor that runs a course. One learner, one topic, one conversation that lasts
 months.
 
-Built on the method that worked in `/dev/learn`: a coding agent teaching physics
-point by point, backed by durable markdown. The difference is that the parts
-which used to live in the model's head — the queue position, the score table, the
-list of recurring slips — are now state, so they survive a context window.
+Built on the method that worked in a hand-run predecessor course: a coding agent
+teaching physics point by point, backed by durable markdown. The difference is
+that the parts which used to live in the model's head — the queue position, the
+score table, the list of recurring slips — are now state, so they survive a
+context window.
 
 ## Running it
 
-`bun dev` at the root, which starts all three:
+[Bun](https://bun.sh) to install, and Node 22.19 or newer to run — Bun is the
+package manager, the server itself runs on Node. That is the whole list: no
+database to provision, no container, no key in a config file. It runs on your
+own machine and keeps everything there.
+
+```bash
+git clone https://github.com/paukraft/faden.git
+cd faden
+bun install
+bun dev
+```
+
+`bun dev` starts all three:
 
 | | |
 | --- | --- |
@@ -23,6 +36,11 @@ can talk to, and the tutor cannot run until one of them is connected. Sign in to
 a subscription or paste a key there and Pi stores it in its own `auth.json`,
 exactly as `/login` at a terminal would — so a machine already set up for `pi`
 arrives connected.
+
+Nothing needs configuring for a local run: the API binds loopback, wants no
+token, and writes to `~/.faden`. The `.env.example` beside each app is there for
+the cases that do — reaching it from another device, or pointing it somewhere
+else.
 
 Then press **+** and say what you want to learn, in as many words as you like.
 That is the first message of the conversation: the tutor answers it, names the
@@ -54,31 +72,41 @@ node src/cli/index.ts watch <threadId>         # stream events
 
 ### From a phone on the same network
 
-All three servers already listen on every interface, so the only thing to set
-up is *which* address the app is built to talk to. It is the browser that
-resolves `VITE_SERVER_ORIGIN`, and on a phone `localhost` is the phone — so the
-two origins have to name this machine. `apps/web/.env.local`:
+All three servers already listen on every interface, and the app talks to the
+API and the artifacts app at *the host it was itself opened at* — so opening
+`http://<this-machine>:3000` from a phone is enough, whichever address that is:
+the LAN IP, the Bonjour name (`scutil --get LocalHostName`), a Tailscale
+`*.ts.net` name. A phone that resolved `localhost` would get the phone, which is
+why the address cannot be baked in. Both non-IP suffixes are in `allowedHosts`
+in the two Vite configs — Vite answers 403 to a `Host` header it was not told
+about, though a bare IP it accepts anyway.
 
+The one thing that does have to be configured is the token. Copy the two
+templates and fill in the same random string in both:
+
+```bash
+cp apps/server/.env.example apps/server/.env
+cp apps/web/.env.local.example apps/web/.env.local
 ```
-VITE_SERVER_ORIGIN=http://<your-machine>.local:4317
-VITE_ARTIFACTS_ORIGIN=http://<your-machine>.local:4819
-VITE_SERVER_TOKEN=<same as FADEN_TOKEN>
-```
 
-The Bonjour name (`scutil --get LocalHostName`) rather than the LAN IP, because
-it survives a new DHCP lease; a Tailscale `*.ts.net` name works the same way and
-reaches further. Both suffixes are in `allowedHosts` in the two Vite configs —
-Vite answers 403 to a `Host` header it was not told about.
-
-`apps/server/.env` carries the other half, loaded by `bun run dev`:
+`apps/server/.env`, loaded by `bun run dev`:
 
 ```
 FADEN_HOST=0.0.0.0
 FADEN_TOKEN=<any random string>
 ```
 
+and the same string in `apps/web/.env.local`, which the browser sends:
+
+```
+VITE_SERVER_TOKEN=<same as FADEN_TOKEN>
+```
+
 The token is not optional: the server refuses a non-loopback bind without one,
 because reaching the API means reaching an agent with shell on this machine.
+
+`VITE_SERVER_ORIGIN` and `VITE_ARTIFACTS_ORIGIN` override the derived origins,
+for the case they cover — a server genuinely on another host or port.
 
 ## Layout
 
@@ -133,7 +161,7 @@ summarised at all; it stays searchable, and the tutor retrieves the specific
 exchange it needs.
 
 **The queue pointer lives in the database.** "One point, then stop" was a prose
-convention in `/dev/learn`, and the learner had to ask for it twice. Now the tutor
+convention in that predecessor, and the learner had to ask for it twice. Now the tutor
 declares what each turn is doing, and only a point or a check moves the pointer —
 so a four-turn tangent cannot lose anyone's place. **Next** in the composer is
 that command, not a message the tutor has to interpret.
@@ -226,6 +254,20 @@ Components land in `packages/ui/src/components` and are shared by both apps.
 ## Tests
 
 ```bash
+bun run test         # every package
+bun run typecheck
+bun run lint
+```
+
+Or one at a time:
+
+```bash
 cd apps/server && bun run test    # substrate, teaching state, tools, recovery
 cd apps/web    && bun run test    # the projection from server state to screen
 ```
+
+The same three run in CI on every push and pull request.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      # The server runs on Node, not on Bun — bun is the package manager here.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: bun install --frozen-lockfile
+
+      # The tutor writes into apps/artifacts/src/instance, which is gitignored,
+      # so a fresh checkout has neither it nor the barrel the kit imports from.
+      # The server makes it at boot; a typecheck never boots the server.
+      - run: mkdir -p apps/artifacts/src/instance/_shared
+
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run lint

@@ -4,6 +4,9 @@ dist
 dist-ssr
 *.local
 .env*
+# The templates a checkout is set up from — no secrets, all commented out.
+!.env.example
+!.env.local.example
 .tanstack
 .wrangler
 .output
