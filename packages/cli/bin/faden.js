@@ -20,6 +20,8 @@ import {
   targetDir,
 } from "../src/paths.js"
 import {
+  APP_PORT,
+  appUrl,
   openBrowser,
   probe,
   running,
@@ -29,6 +31,14 @@ import {
   tail,
   waitForPort,
 } from "../src/supervise.js"
+
+// `faden status | head` closes the pipe as soon as it has its lines, and a
+// write to a closed stdout throws — so the last thing the user sees is a Node
+// stack trace from a command that did exactly what they asked.
+process.stdout.on("error", (cause) => {
+  if (cause.code === "EPIPE") process.exit(0)
+  throw cause
+})
 
 const version = JSON.parse(
   readFileSync(
@@ -115,22 +125,26 @@ async function up({ open = true } = {}) {
   } else {
     start(dir, bun)
     process.stdout.write("starting")
-    const ready = await waitForPort(3000)
+    // 127.0.0.1 rather than the advertised host: this is a TCP connection, and
+    // it should not depend on how the resolver feels about `.localhost`.
+    const ready = await waitForPort(APP_PORT)
     console.log(ready ? " — up" : " — timed out")
     if (!ready) {
-      console.log(`Nothing came up on :3000. \`faden logs\` has the reason.`)
+      console.log(
+        `Nothing came up on :${APP_PORT}. \`faden logs\` has the reason.`
+      )
       process.exitCode = 1
       return
     }
   }
 
-  console.log(`\n  app   http://localhost:3000`)
+  console.log(`\n  app   ${appUrl()}`)
   console.log(`  logs  faden logs -f`)
   console.log(`  stop  faden stop\n`)
   console.log(
     "Open Settings → Providers and connect a model before teaching anything."
   )
-  if (open) openBrowser("http://localhost:3000")
+  if (open) openBrowser(appUrl())
 }
 
 /**

@@ -35,9 +35,11 @@ export default defineConfig({
     strictPort: true,
     // Embedded cross-origin, so the dev server must allow it.
     cors: true,
-    // Same reason as the web app: a Bonjour or Tailscale name is neither
-    // localhost nor a bare IP, and Vite 403s an unrecognised Host header.
-    allowedHosts: [".local", ".ts.net"],
+    // Same reason as the web app: a Bonjour, Tailscale or `.localhost` name is
+    // neither localhost nor a bare IP, and Vite 403s an unrecognised Host
+    // header. The app embeds this one at whatever host it was itself opened at,
+    // so this list has to match the web app's or the panel comes up empty.
+    allowedHosts: [".local", ".ts.net", ".localhost"],
   },
   build: {
     outDir: "dist",

@@ -21,11 +21,29 @@ import { logFile, pidFile, runDir } from "./paths.js"
  * into the artifacts app and Vite compiles it on the spot, so there is no build
  * output to serve instead.
  */
+export const APP_PORT = 3000
+
 export const services = () => [
-  { name: "app", port: 3000 },
+  { name: "app", port: APP_PORT },
   { name: "api", port: Number(process.env.FADEN_PORT ?? 4317) },
   { name: "artifacts", port: Number(process.env.FADEN_ARTIFACT_PORT ?? 4819) },
 ]
+
+/**
+ * The address the app is advertised at.
+ *
+ * `faden.localhost` rather than `localhost`, because RFC 6761 reserves
+ * everything under `.localhost` for loopback and every browser resolves it
+ * internally — no hosts file, no daemon, no administrator, and the same string
+ * on macOS, Windows and Linux. The port is the part that cannot be dropped
+ * without a privileged bind, so it stays.
+ *
+ * Nothing depends on this: it is a nicer spelling of an address that also
+ * answers to `localhost` and to `127.0.0.1`, and the health checks deliberately
+ * still use the latter, since they are TCP connections rather than browsers.
+ */
+export const APP_HOST = process.env.FADEN_APP_HOST ?? "faden.localhost"
+export const appUrl = () => `http://${APP_HOST}:${APP_PORT}`
 
 export function readPid() {
   try {

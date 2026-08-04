@@ -10,8 +10,13 @@ const config = defineConfig({
   server: {
     // Reachable from a phone on the same network. Vite answers 403 to a Host
     // header it does not know, and a Bonjour or Tailscale name is neither
-    // localhost nor a bare IP — so both suffixes have to be named.
-    allowedHosts: [".local", ".ts.net"],
+    // localhost nor a bare IP — so every suffix has to be named.
+    //
+    // `.localhost` is the one you can have for free: every resolver already
+    // sends anything under it to loopback, so `faden.localhost` needs no hosts
+    // file, no daemon and no sudo — and the API and artifacts origins follow it
+    // automatically, being derived from whatever host the page was opened at.
+    allowedHosts: [".local", ".ts.net", ".localhost"],
   },
 })
 
