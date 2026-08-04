@@ -22,11 +22,6 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # The tutor writes into apps/artifacts/src/instance, which is gitignored,
-      # so a fresh checkout has neither it nor the barrel the kit imports from.
-      # The server makes it at boot; a typecheck never boots the server.
-      - run: mkdir -p apps/artifacts/src/instance/_shared
-
       - run: bun run typecheck
       - run: bun run test
       - run: bun run lint
