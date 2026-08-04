@@ -1,0 +1,36 @@
+{
+  "name": "faden",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Install and run Faden — a tutor that runs a course.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/paukraft/faden.git",
+    "directory": "packages/cli"
+  },
+  "keywords": [
+    "faden",
+    "tutor",
+    "learning",
+    "cli"
+  ],
+  "bin": {
+    "faden": "bin/faden.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "!src/*.test.js"
+  ],
+  "scripts": {
+    "test": "node --test \"src/*.test.js\""
+  },
+  "dependencies": {
+    "bun": "^1.3.3"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

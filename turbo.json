@@ -1,6 +1,12 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "ui": "tui",
+  // Turbo runs tasks in a strict environment, which means a variable it was not
+  // told about never reaches them: `FADEN_MODEL=… bun dev` would start on the
+  // default model and say nothing. Passed through rather than declared in
+  // `globalEnv` because these choose what a dev server does, not what a build
+  // produces — none of them should invalidate a typecheck cache.
+  "globalPassThroughEnv": ["FADEN_*", "VITE_*"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

@@ -11,10 +11,30 @@ context window.
 
 ## Running it
 
-[Bun](https://bun.sh) to install, and Node 22.19 or newer to run — Bun is the
-package manager, the server itself runs on Node. That is the whole list: no
-database to provision, no container, no key in a config file. It runs on your
-own machine and keeps everything there.
+```bash
+npx faden
+```
+
+That clones Faden to `~/.faden/app`, installs it, starts it, and opens the app.
+Node 22.19 or newer and `git` are the requirements — the server runs TypeScript
+directly and opens its database with `node:sqlite`, and neither exists before
+that. Bun installs the workspace and is fetched automatically if you don't have
+it; nothing runs on it. No database to provision, no container, no key in a
+config file. It runs on your own machine and keeps everything there.
+
+| | |
+| --- | --- |
+| `faden start` | in the background; `-f` to stay in the foreground |
+| `faden stop` · `restart` · `status` | |
+| `faden logs -f` | follow the log |
+| `faden update` | pull, reinstall, restart if it was running |
+| `faden doctor` | check this machine can run it |
+| `faden topic …` | drive a course with no UI — see below |
+
+`faden` run inside a checkout uses *that* checkout, so the same commands work
+whether you installed it or cloned it. `FADEN_DATA_DIR` moves all of it.
+
+To work on Faden rather than with it, clone it and skip the launcher:
 
 ```bash
 git clone https://github.com/paukraft/faden.git
@@ -23,7 +43,7 @@ bun install
 bun dev
 ```
 
-`bun dev` starts all three:
+Either way, all three start:
 
 | | |
 | --- | --- |
@@ -58,17 +78,18 @@ produced them. It is the conversation the interface was designed against, seeded
 straight into the database so it comes out identical every time. Re-runnable,
 and safe while the server is up.
 
-Drive it without a UI:
+Drive it without a UI — against the running server, so a course can be driven
+from a script and watched in the browser at the same time:
 
 ```bash
-cd apps/server
-node src/cli/index.ts new-topic "physics, from scratch, for the maths I never did"
-node src/cli/index.ts say <threadId> "ok lets continue"
-node src/cli/index.ts next <threadId>          # the learner pressed Next
-node src/cli/index.ts watch <threadId>         # stream events
+faden topic new-topic "physics, from scratch, for the maths I never did"
+faden topic say <threadId> "ok lets continue"
+faden topic next <threadId>          # the learner pressed Next
+faden topic watch <threadId>         # stream events
 ```
 
-`node src/cli/index.ts` with no arguments lists everything.
+`faden topic` with no arguments lists everything. In a checkout it is
+`node src/cli/index.ts …` from `apps/server`, which is the same program.
 
 ### From a phone on the same network
 
@@ -117,6 +138,7 @@ for the case they cover — a server genuinely on another host or port.
 | `apps/web` | The interface |
 | `packages/contracts` | TypeBox schemas: entities, events, protocol, tool params |
 | `packages/ui` | Shared shadcn components and the design system |
+| `packages/cli` | The `faden` launcher published to npm — installs and supervises the above |
 
 A topic's prose — mission, notes, glossary, learning records — is a directory of
 markdown under `~/.faden/workspaces`, outside this repo. The tutor reads
