@@ -11,7 +11,8 @@
     "backfill-usage": "node src/dev/backfillUsage.ts",
     "test": "node --test \"src/**/*.test.ts\"",
     "format": "prettier --write \"**/*.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "serve": "node --env-file-if-exists=.env src/bin.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "^0.82.1",

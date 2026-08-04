@@ -28,6 +28,7 @@ config file. It runs on your own machine and keeps everything there.
 | --- | --- |
 | `faden start` | in the background; `-f` to stay in the foreground |
 | `faden stop` · `restart` · `status` | |
+| `faden open` | open the app in your browser |
 | `faden logs -f` | follow the log |
 | `faden update` · `upgrade` | pull, reinstall, restart if it was running |
 | `faden doctor` | check this machine can run it |
@@ -45,15 +46,28 @@ bun install
 bun dev
 ```
 
-Either way, all three start:
+The launcher runs `serve` and a clone runs `dev`; the difference is a file
+watcher on the API server, which an install has no use for. Either way all
+three start:
 
 | | |
 | --- | --- |
-| `:3000` | the app |
-| `:4317` | API + WebSocket |
+| `:8181` | the app — **http://faden.localhost:8181** |
+| `:4818` | API + WebSocket |
 | `:4819` | artifacts |
 
-Open `:3000` and go to **Settings → Providers** first: it lists everything Pi
+`faden.localhost` is configured nowhere and needs no hosts file: RFC 6761
+reserves everything under `.localhost` for loopback and browsers resolve it
+themselves, the same on macOS, Windows and Linux. `localhost:8181` is the same
+address if you prefer it.
+
+Only the app's port is allowed to move. It is deliberately not `--strictPort`,
+so if something already holds `8181` Vite takes the next one and `faden` reads
+back where it landed rather than guessing. The other two are pinned, because
+the app resolves them from fixed ports — one of those drifting is not a
+fallback, it is a broken install that still claims to have started.
+
+Open it and go to **Settings → Providers** first: it lists everything Pi
 can talk to, and the tutor cannot run until one of them is connected. Sign in to
 a subscription or paste a key there and Pi stores it in its own `auth.json`,
 exactly as `/login` at a terminal would — so a machine already set up for `pi`
@@ -97,7 +111,7 @@ faden topic watch <threadId>         # stream events
 
 All three servers already listen on every interface, and the app talks to the
 API and the artifacts app at *the host it was itself opened at* — so opening
-`http://<this-machine>:3000` from a phone is enough, whichever address that is:
+`http://<this-machine>:8181` from a phone is enough, whichever address that is:
 the LAN IP, the Bonjour name (`scutil --get LocalHostName`), a Tailscale
 `*.ts.net` name. A phone that resolved `localhost` would get the phone, which is
 why the address cannot be baked in. Both non-IP suffixes are in `allowedHosts`

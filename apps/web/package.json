@@ -4,13 +4,14 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "vite dev --port 3000 --host",
+    "dev": "vite dev --port 8181 --host",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "test": "node --test \"src/lib/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "serve": "vite dev --port 8181 --host"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",

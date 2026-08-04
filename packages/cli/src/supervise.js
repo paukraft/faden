@@ -21,11 +21,11 @@ import { logFile, pidFile, runDir } from "./paths.js"
  * into the artifacts app and Vite compiles it on the spot, so there is no build
  * output to serve instead.
  */
-export const APP_PORT = 3000
+export const APP_PORT = 8181
 
 export const services = () => [
   { name: "app", port: APP_PORT },
-  { name: "api", port: Number(process.env.FADEN_PORT ?? 4317) },
+  { name: "api", port: Number(process.env.FADEN_PORT ?? 4818) },
   { name: "artifacts", port: Number(process.env.FADEN_ARTIFACT_PORT ?? 4819) },
 ]
 
@@ -43,7 +43,66 @@ export const services = () => [
  * still use the latter, since they are TCP connections rather than browsers.
  */
 export const APP_HOST = process.env.FADEN_APP_HOST ?? "faden.localhost"
-export const appUrl = () => `http://${APP_HOST}:${APP_PORT}`
+export const appUrl = (port = APP_PORT) => `http://${APP_HOST}:${port}`
+
+/**
+ * The port the app actually came up on, read from what Vite said.
+ *
+ * `8181` is a request, not a promise: the web app's dev server is deliberately
+ * not `--strictPort`, so if something already holds the port Vite takes the
+ * next free one rather than refusing to start. That is Vite's own behaviour and
+ * worth keeping — but it means the port has to be read back rather than
+ * assumed, or every URL this prints would be a guess that is sometimes wrong.
+ *
+ * The other two are `--strictPort` on purpose: the app resolves the API and the
+ * artifacts app from fixed ports, so one of those quietly moving is not a
+ * fallback, it is a broken install that still claims to have started.
+ */
+export function reportedAppPort(from = 0) {
+  let log
+  try {
+    log = readFileSync(logFile(), "utf8").slice(from)
+  } catch {
+    return null
+  }
+  // Vite prints `Local:   http://localhost:8181/` once it is listening — but
+  // dressed in colour, and the escapes land in the file too, so that line
+  // arrives as `Local\e[22m:` with the port itself wrapped. Strip first or the
+  // match never happens, which is a silent failure: it reads as "not up yet".
+  const plain = log.replace(/\[[0-9;]*m/g, "")
+  // Anchored to turbo's per-task prefix, because the artifacts app is a Vite
+  // server too and announces itself exactly the same way — unanchored, this
+  // reads whichever spoke last and calls :4819 the app.
+  //
+  // Last wins. `from` scopes this to the current run, so a previous run's port
+  // cannot be mistaken for this one's in the gap before Vite has said anything.
+  const matches = [
+    ...plain.matchAll(
+      /^web:(?:serve|dev):.*?Local:\s+https?:\/\/[^\s:]+:(\d{2,5})\//gm
+    ),
+  ]
+  const last = matches[matches.length - 1]
+  return last ? Number(last[1]) : null
+}
+
+/**
+ * Waits for the app, wherever it landed.
+ *
+ * Prefers the port Vite reported and falls back to the one we asked for, so
+ * this is right both when the port was free and when it was not.
+ */
+export async function waitForApp({ from = 0, timeoutMs = 90_000 } = {}) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const reported = reportedAppPort(from)
+    if (reported !== null && (await probe(reported))) return reported
+    await sleep(500)
+  }
+  // Only once Vite has had its whole chance to speak. Probing the requested
+  // port first would have answered with whatever *else* is sitting on it —
+  // which is precisely the case the fallback exists for.
+  return (await probe(APP_PORT)) ? APP_PORT : null
+}
 
 export function readPid() {
   try {
@@ -86,7 +145,11 @@ const turboBin = (dir) =>
 /**
  * Starts all three, via the turbo task that already knows how.
  *
- * Turbo is invoked directly rather than through `bun run dev` so that the
+ * `serve` rather than `dev`: an installed Faden has no use for a file watcher
+ * on the API server. The other two are still Vite dev servers, the artifacts
+ * one permanently so — it compiles the tutor's React as it is written.
+ *
+ * Turbo is invoked directly rather than through `bun run serve` so that the
  * streaming renderer can be asked for by name — its terminal UI paints escape
  * codes at a log file nobody can then read. Detached puts it in its own process
  * group, which is the handle `stop` needs: killing the group takes the three
@@ -102,7 +165,7 @@ export function start(dir, bun, { detach = true } = {}) {
     PATH: pathWithBun(bun),
     FORCE_COLOR: detach ? "0" : "1",
   }
-  const args = ["dev", "--ui", "stream"]
+  const args = ["serve", "--ui", "stream"]
 
   if (!detach) {
     const child = spawn(turboBin(dir), args, {
@@ -111,6 +174,15 @@ export function start(dir, bun, { detach = true } = {}) {
       stdio: "inherit",
     })
     return { pid: child.pid, started: true, child }
+  }
+
+  // Where this run's output begins, so the port can be read back from what
+  // *this* start said rather than from whatever the last one left behind.
+  let from = 0
+  try {
+    from = statSync(logFile()).size
+  } catch {
+    // No log yet, so the beginning of the file is the beginning of this run.
   }
 
   const out = openSync(logFile(), "a")
@@ -122,7 +194,7 @@ export function start(dir, bun, { detach = true } = {}) {
   })
   child.unref()
   writeFileSync(pidFile(), String(child.pid))
-  return { pid: child.pid, started: true }
+  return { pid: child.pid, started: true, from }
 }
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))

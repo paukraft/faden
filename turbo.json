@@ -28,6 +28,20 @@
     "dev": {
       "cache": false,
       "persistent": true
+    },
+    // What an installed Faden runs, as opposed to what someone working on it
+    // runs. The API server drops `--watch`, which an install has no use for and
+    // which would restart it for edits nobody made.
+    //
+    // The artifacts app stays a Vite dev server on purpose and always will: the
+    // tutor writes React into `src/instance` mid-conversation and it has to
+    // compile on the spot, so a production build is a snapshot that is wrong by
+    // the next figure. The web app is dev for now because its build emits a
+    // bare fetch handler with no listener, which needs a deployment preset
+    // rather than a hand-rolled host — this is the seam for when it gets one.
+    "serve": {
+      "cache": false,
+      "persistent": true
     }
   }
 }

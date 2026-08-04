@@ -31,7 +31,7 @@ try {
 
   console.log(`seeded  ${threadId}`)
   console.log(`files   ${dir}`)
-  console.log(`open    http://localhost:3000/t/${threadId}`)
+  console.log(`open    http://faden.localhost:4820/t/${threadId}`)
 } finally {
   db.close()
 }

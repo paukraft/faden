@@ -57,7 +57,7 @@ export function loadConfig(env = process.env): Config {
 
   return {
     dataDir,
-    port: num(env.FADEN_PORT, 4317),
+    port: num(env.FADEN_PORT, 4818),
     artifactPort: num(env.FADEN_ARTIFACT_PORT, 4819),
     // Artifacts are source in the monorepo, not blobs in the data directory:
     // that is what lets them share a component kit and be typechecked. The

@@ -27,7 +27,7 @@ import { originOn } from "@/lib/origin"
  * against — so a change to the wire format is a compile error here rather than
  * a blank panel at runtime.
  */
-export const SERVER_ORIGIN = originOn(4317, import.meta.env.VITE_SERVER_ORIGIN)
+export const SERVER_ORIGIN = originOn(4818, import.meta.env.VITE_SERVER_ORIGIN)
 
 /** Only needed when the server is bound off loopback. */
 const TOKEN = import.meta.env.VITE_SERVER_TOKEN ?? ""

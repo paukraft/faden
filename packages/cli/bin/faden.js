@@ -22,6 +22,7 @@ import {
 import {
   APP_PORT,
   appUrl,
+  reportedAppPort,
   openBrowser,
   probe,
   running,
@@ -29,7 +30,7 @@ import {
   start,
   stop,
   tail,
-  waitForPort,
+  waitForApp,
 } from "../src/supervise.js"
 
 // `faden status | head` closes the pipe as soon as it has its lines, and a
@@ -54,6 +55,7 @@ const HELP = `faden ${version} — a tutor that runs a course
   faden stop
   faden restart
   faden status
+  faden open             open the app in your browser
   faden logs [-f]        print the log, -f to follow it
   faden update           pull, reinstall, and restart if it was running
                          (\`upgrade\` does the same thing)
@@ -104,10 +106,14 @@ async function report() {
   } else {
     console.log(`running (pid ${pid})`)
   }
+  const actual = reportedAppPort()
   for (const { name, port } of services()) {
-    const listening = await probe(port)
-    console.log(`  ${name.padEnd(9)} :${port}  ${listening ? "up" : "—"}`)
+    // The app is the one that is allowed to have moved.
+    const on = name === "app" && actual !== null ? actual : port
+    const listening = await probe(on)
+    console.log(`  ${name.padEnd(9)} :${on}  ${listening ? "up" : "—"}`)
   }
+  if (pid !== null) console.log(`  url       ${appUrl(actual ?? APP_PORT)}`)
   const checkout = findCheckout()
   console.log(
     `  checkout  ${checkout ?? appDir()}${checkout ? " (you are in it)" : ""}`
@@ -119,15 +125,16 @@ async function up({ open = true } = {}) {
   const bun = requirements()
   const dir = prepare(bun)
 
+  let port = reportedAppPort() ?? APP_PORT
   const pid = running()
   if (pid !== null) {
     console.log(`already running (pid ${pid})`)
   } else {
-    start(dir, bun)
+    const { from } = start(dir, bun)
     process.stdout.write("starting")
-    // 127.0.0.1 rather than the advertised host: this is a TCP connection, and
-    // it should not depend on how the resolver feels about `.localhost`.
-    const ready = await waitForPort(APP_PORT)
+    // Probed over 127.0.0.1, not the advertised host: this is a TCP connection
+    // and should not depend on how the resolver feels about `.localhost`.
+    const ready = await waitForApp({ from })
     console.log(ready ? " — up" : " — timed out")
     if (!ready) {
       console.log(
@@ -136,15 +143,19 @@ async function up({ open = true } = {}) {
       process.exitCode = 1
       return
     }
+    port = ready
   }
 
-  console.log(`\n  app   ${appUrl()}`)
+  console.log(`\n  app   ${appUrl(port)}`)
+  if (port !== APP_PORT) {
+    console.log(`        (:${APP_PORT} was taken, so Vite took the next one)`)
+  }
   console.log(`  logs  faden logs -f`)
   console.log(`  stop  faden stop\n`)
   console.log(
     "Open Settings → Providers and connect a model before teaching anything."
   )
-  if (open) openBrowser(appUrl())
+  if (open) openBrowser(appUrl(port))
 }
 
 /**
@@ -230,6 +241,20 @@ async function main(argv) {
       const dir = prepare(bun)
       const { pid } = start(dir, bun)
       console.log(`restarted (pid ${pid})`)
+      return
+    }
+    case "open": {
+      // Opening an address nothing is serving gives a browser error page and no
+      // clue why, so check first — this is the one command whose whole job is
+      // to hand the URL to something else.
+      const port = reportedAppPort() ?? APP_PORT
+      if (!(await probe(port))) {
+        console.log(`nothing on :${port} — \`faden start\` first`)
+        process.exitCode = 1
+        return
+      }
+      console.log(appUrl(port))
+      openBrowser(appUrl(port))
       return
     }
     case "status":
