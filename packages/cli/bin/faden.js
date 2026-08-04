@@ -3,8 +3,14 @@ import { spawn } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { MIN_NODE, findBun, has, nodeOk, pathWithBun } from "../src/env.js"
-import { ensureCheckout, install, isInstalled, pull } from "../src/install.js"
+import { MIN_NODE, atLeast, findBun, has, nodeOk } from "../src/env.js"
+import {
+  ensureCheckout,
+  install,
+  isInstalled,
+  latestLauncher,
+  pull,
+} from "../src/install.js"
 import {
   appDir,
   dataDir,
@@ -39,6 +45,7 @@ const HELP = `faden ${version} — a tutor that runs a course
   faden status
   faden logs [-f]        print the log, -f to follow it
   faden update           pull, reinstall, and restart if it was running
+                         (\`upgrade\` does the same thing)
   faden doctor           check this machine can run it
   faden topic <args>     drive a course without the UI (topics, new-topic, say, next…)
 
@@ -125,6 +132,18 @@ async function up({ open = true } = {}) {
   if (open) openBrowser("http://localhost:3000")
 }
 
+/**
+ * The app is updated by then; this is the one part of Faden a pull cannot reach.
+ */
+async function reportLauncherVersion() {
+  const latest = await latestLauncher()
+  if (latest === null || !atLeast(latest, version) || latest === version) return
+  console.log(
+    `\nThe faden launcher itself is ${version}, and ${latest} is out.\n` +
+      `  npm i -g faden@latest    (or just keep using npx faden, which fetches it)`
+  )
+}
+
 /** Forwards to the server's own CLI, which talks to the running server. */
 function topic(args) {
   const dir = targetDir()
@@ -201,7 +220,8 @@ async function main(argv) {
       return report()
     case "logs":
       return tail({ follow: flag("-f", "--follow") })
-    case "update": {
+    case "update":
+    case "upgrade": {
       const bun = requirements()
       const dir = prepare(bun)
       const was = running() !== null
@@ -214,6 +234,7 @@ async function main(argv) {
       } else {
         console.log("updated")
       }
+      await reportLauncherVersion()
       return
     }
     case "doctor":

@@ -53,3 +53,28 @@ export function install(dir, bun) {
 export function pull(dir) {
   run("git", ["pull", "--ff-only"], { cwd: dir })
 }
+
+/**
+ * The launcher's own published version, or null if the registry cannot say.
+ *
+ * `update` pulls the app, which is where everything actually lives — but a
+ * globally installed launcher is not part of that checkout and would otherwise
+ * never hear about a new one. Only ever reported, never acted on: upgrading the
+ * program that is currently running is how you end up half-upgraded, and
+ * whoever installed it knows whether that was npm, npx, or a package manager
+ * with its own opinions.
+ */
+export async function latestLauncher({ timeoutMs = 3000 } = {}) {
+  try {
+    const response = await fetch("https://registry.npmjs.org/faden/latest", {
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (!response.ok) return null
+    const { version } = await response.json()
+    return typeof version === "string" ? version : null
+  } catch {
+    // Offline, rate-limited, or not published yet. An update that worked is not
+    // a failure because the version check could not run.
+    return null
+  }
+}

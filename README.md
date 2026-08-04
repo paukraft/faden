@@ -27,7 +27,7 @@ config file. It runs on your own machine and keeps everything there.
 | `faden start` | in the background; `-f` to stay in the foreground |
 | `faden stop` · `restart` · `status` | |
 | `faden logs -f` | follow the log |
-| `faden update` | pull, reinstall, restart if it was running |
+| `faden update` · `upgrade` | pull, reinstall, restart if it was running |
 | `faden doctor` | check this machine can run it |
 | `faden topic …` | drive a course with no UI — see below |
 
